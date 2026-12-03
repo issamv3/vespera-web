@@ -1,0 +1,6 @@
+{
+  "name": "Vespera",
+  "description": "Modern Material 3 streaming catalog and adaptive HLS media player powered by live video indexing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
