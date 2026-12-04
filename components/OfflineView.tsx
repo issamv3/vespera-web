@@ -1,23 +1,38 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { Home, RefreshCw, WifiOff } from 'lucide-react';
 
 interface OfflineViewProps {
   onRetry?: () => void;
   showHomeLink?: boolean;
+  illustrationSrc?: string;
 }
 
-export default function OfflineView({ onRetry, showHomeLink = true }: OfflineViewProps) {
+export default function OfflineView({
+  onRetry,
+  showHomeLink = true,
+  illustrationSrc = '/illustrations/offline-signal.svg',
+}: OfflineViewProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col items-center px-5 py-12 text-center">
-      <img
-        src="/illustrations/offline-signal.svg"
-        alt="No internet connection"
-        width={260}
-        height={180}
-        className="h-40 w-auto sm:h-44 select-none"
-      />
+      {!imgFailed ? (
+        <img
+          src={illustrationSrc}
+          alt="No internet connection"
+          width={260}
+          height={180}
+          onError={() => setImgFailed(true)}
+          className="h-40 w-auto sm:h-44 select-none"
+        />
+      ) : (
+        <div className="mb-2 flex h-20 w-20 items-center justify-center rounded-2xl bg-[var(--md-surface-container)] text-[var(--md-primary-text)]">
+          <WifiOff className="h-9 w-9" aria-hidden="true" />
+        </div>
+      )}
 
       <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--md-primary-text)]">
         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
