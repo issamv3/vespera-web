@@ -3,20 +3,27 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bookmark, Compass, Flame, Home, Search, ShieldCheck } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Bookmark, Clapperboard, Compass, Flame, Home, Moon, Search, Sun, X } from 'lucide-react';
+import { useUserPreferences } from '@/lib/prefs';
 
 interface TopAppBarProps {
   watchlistCount?: number;
+  searchOpen?: boolean;
   onFocusSearch?: () => void;
   onGoHome?: () => void;
 }
 
 export default function TopAppBar({
-  watchlistCount = 0,
+  watchlistCount,
+  searchOpen = false,
   onFocusSearch,
   onGoHome,
 }: TopAppBarProps) {
   const pathname = usePathname();
+  const { watchlist, theme, toggleTheme } = useUserPreferences();
+  const effectiveWatchlistCount = watchlistCount ?? watchlist.length;
+
   const [mobileNavVisible, setMobileNavVisible] = useState(true);
   const lastScrollYRef = useRef(0);
 
@@ -51,114 +58,143 @@ export default function TopAppBar({
 
   const navItems = [
     { label: 'Discover', href: '/', active: pathname === '/', icon: Home },
+    { label: 'Hentai', href: '/hentai', active: pathname === '/hentai', icon: Clapperboard },
     { label: 'Trending', href: '/trending', active: pathname === '/trending', icon: Flame },
     { label: 'Topics', href: '/topics', active: pathname === '/topics', icon: Compass },
     {
-      label: watchlistCount > 0 ? `Watchlist (${watchlistCount})` : 'Watchlist',
+      label: effectiveWatchlistCount > 0 ? `Watchlist (${effectiveWatchlistCount})` : 'Watchlist',
       shortLabel: 'Saved',
       href: '/watchlist',
       active: pathname === '/watchlist',
       icon: Bookmark,
     },
-    {
-      label: 'Policies',
-      href: '/terms',
-      active: pathname === '/terms' || pathname === '/privacy',
-      icon: ShieldCheck,
-    },
   ];
+
+  const mobileNavItems = navItems.filter((item) => item.href !== '/hentai');
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-14 border-b border-[var(--md-outline-variant)]/70 bg-[var(--md-surface)]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 h-14 border-b border-[var(--md-outline-variant)]/60 bg-[var(--md-surface)]/85 backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
+          {/* Zone 1: Brand Wordmark (soft brightness shift on tap) */}
           {onGoHome ? (
             <button
               type="button"
               onClick={onGoHome}
-              className="font-display text-lg font-bold tracking-tight text-[var(--md-primary-text)] whitespace-nowrap shrink-0 rounded-md px-1 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] cursor-pointer"
+              className="font-display text-lg font-bold tracking-tight text-[var(--md-primary-text)] whitespace-nowrap shrink-0 rounded-md px-1 py-1 transition-opacity active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] cursor-pointer"
             >
               Vespera
             </button>
           ) : (
             <Link
               href="/"
-              className="font-display text-lg font-bold tracking-tight text-[var(--md-primary-text)] whitespace-nowrap shrink-0 rounded-md px-1 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
+              className="font-display text-lg font-bold tracking-tight text-[var(--md-primary-text)] whitespace-nowrap shrink-0 rounded-md px-1 py-1 transition-opacity active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
             >
               Vespera
             </Link>
           )}
 
-          {/* Zone 2: 5 concise single-line navigation links */}
+          {/* Zone 2: Navigation Links (gold color shift + sliding underline, no shrink) */}
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
             {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] ${
+                className={`relative inline-flex py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 active:text-[#febc10] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] ${
                   item.active
-                    ? 'text-[var(--md-primary-text)]'
+                    ? 'text-[var(--md-on-surface)] font-semibold'
                     : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
                 }`}
               >
                 <span className="tabular-nums">{item.label}</span>
                 {item.active && (
-                  <span
+                  <motion.span
+                    layoutId="desktop-nav-underline"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[9px] h-0.5 bg-[var(--md-primary)]"
+                    className="absolute inset-x-0 -bottom-[9px] h-0.5 rounded-full bg-[var(--md-primary)]"
                   />
                 )}
               </Link>
             ))}
           </nav>
 
-          {/* Zone 3: Uniform primary action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Icon Actions with Icon-Specific Animations */}
+          <div className="flex items-center gap-1 shrink-0">
             {onFocusSearch ? (
               <button
                 type="button"
                 onClick={onFocusSearch}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--md-primary)] px-3.5 text-sm font-semibold text-[var(--md-on-primary)] transition-opacity duration-150 hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
+                aria-expanded={searchOpen}
+                aria-label={searchOpen ? 'Close search' : 'Search catalog'}
+                className={`group/search inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] ${
+                  searchOpen
+                    ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                    : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10]'
+                }`}
               >
-                <Search className="h-4 w-4" aria-hidden="true" />
-                <span>Search</span>
+                {searchOpen ? (
+                  <X className="h-[19px] w-[19px] transition-transform duration-150 group-active/search:rotate-90" aria-hidden="true" />
+                ) : (
+                  <Search className="h-[19px] w-[19px] transition-transform duration-150 group-active/search:-rotate-12" aria-hidden="true" />
+                )}
               </button>
             ) : (
               <Link
                 href="/?focus=search"
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--md-primary)] px-3.5 text-sm font-semibold text-[var(--md-on-primary)] transition-opacity duration-150 hover:opacity-90 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
+                aria-label="Search catalog"
+                className="group/search inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
               >
-                <Search className="h-4 w-4" aria-hidden="true" />
-                <span>Search</span>
+                <Search className="h-[19px] w-[19px] transition-transform duration-150 group-active/search:-rotate-12" aria-hidden="true" />
               </Link>
             )}
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="group/theme inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)]"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-[19px] w-[19px] transition-transform duration-200 group-active/theme:rotate-90" aria-hidden="true" />
+              ) : (
+                <Moon className="h-[19px] w-[19px] transition-transform duration-200 group-active/theme:-rotate-45" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Bottom Thumb Navigation (<=15% sticky budget, auto-hides on scroll down) */}
+      {/* Mobile Bottom Thumb Navigation (icon lift + gold flash on tap) */}
       <nav
         aria-label="Mobile navigation"
         data-mobile-nav-visible={mobileNavVisible ? 'true' : 'false'}
-        className={`md:hidden fixed inset-x-0 bottom-0 z-30 h-14 border-t border-[var(--md-outline-variant)]/70 bg-[var(--md-surface)]/95 backdrop-blur-md transition-transform duration-200 ease-out ${
+        className={`md:hidden fixed inset-x-0 bottom-0 z-30 h-14 border-t border-[var(--md-outline-variant)]/60 bg-[var(--md-surface)]/90 backdrop-blur-xl transition-transform duration-200 ease-out ${
           mobileNavVisible ? 'translate-y-0' : 'translate-y-full pointer-events-none'
         }`}
       >
-        <div className="grid h-full grid-cols-5">
-          {navItems.map((item) => {
+        <div className="grid h-full grid-cols-4">
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
             return (
               <Link
                 key={`mobile-${item.href}`}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                className={`group/nav relative flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors active:text-[#febc10] ${
                   item.active
                     ? 'text-[var(--md-primary-text)]'
                     : 'text-[var(--md-on-surface-variant)]'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                {item.active && (
+                  <motion.span
+                    layoutId="mobile-nav-indicator"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    aria-hidden="true"
+                    className="absolute top-0 h-[2px] w-7 rounded-full bg-[var(--md-primary)]"
+                  />
+                )}
+                <Icon className="h-[19px] w-[19px] transition-transform duration-150 group-active/nav:-translate-y-0.5" aria-hidden="true" />
                 <span className="truncate max-w-full px-1">
                   {item.shortLabel || item.label}
                 </span>

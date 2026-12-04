@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { SourceId, VideoCardItem, WatchHistoryEntry } from './types';
-import { normalizeVideoKey } from './url-safety';
+import { encodeWatchPath, normalizeVideoKey } from './url-safety';
 
 const WATCHLIST_STORAGE_KEY = 'vespera_watchlist_v1';
 const HISTORY_STORAGE_KEY = 'vespera_history_v1';
@@ -39,11 +39,7 @@ function getSourceRaw(): SourceId {
 }
 
 export function buildWatchHref(videoUrl: string, episodeUrl?: string | null): string {
-  const params = new URLSearchParams({ url: videoUrl });
-  if (episodeUrl && episodeUrl !== videoUrl) {
-    params.set('ep', episodeUrl);
-  }
-  return `/watch?${params.toString()}`;
+  return encodeWatchPath(videoUrl, episodeUrl);
 }
 
 export function computeWatchProgress(currentTime: number, duration: number): number {

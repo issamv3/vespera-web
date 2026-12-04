@@ -45,25 +45,118 @@ function cleanLazyImage($img: cheerio.Cheerio<AnyNode>): string | null {
   return null;
 }
 
+function parseBackdropsAttr(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return undefined;
+    const urls = parsed
+      .map((u) => fixUrl(typeof u === 'string' ? u : '', WATCHHENTAI_URL))
+      .filter((u): u is string => Boolean(u));
+    return urls.length > 0 ? urls : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function toWatchHentaiCard(
   $: cheerio.CheerioAPI,
   el: AnyNode
 ): VideoCardItem | null {
   const node = $(el);
-  const titleAnchor =
-    node.find('div.data h3 a').first().length > 0
-      ? node.find('div.data h3 a').first()
-      : node.find('a').first();
-  const title = titleAnchor.text().trim() || node.find('img').first().attr('alt')?.trim() || '';
+
+  // 1. Featured hero series slide on watchhentai.net homepage
+  if (node.hasClass('hero-tv-slide')) {
+    const heroAnchor = node.find('h2.hero-tv-title a, a.hero-tv-button, a').first();
+    const title =
+      node.find('h2.hero-tv-title').first().text().trim() ||
+      heroAnchor.attr('title')?.trim() ||
+      node.find('img').first().attr('alt')?.trim() ||
+      '';
+    const href = fixUrl(heroAnchor.attr('href'), WATCHHENTAI_URL);
+    if (!title || !href) return null;
+
+    const posterUrl = cleanLazyImage(node.find('.hero-tv-backdrop img, img').first());
+    const yearLabel = node.find('.hero-tv-year').first().text().trim() || null;
+    const ratingText = node.find('.hero-tv-rating').first().text().trim() || null;
+    const genresText = node.find('.hero-tv-genres').first().text().trim() || null;
+
+    return {
+      title,
+      url: href,
+      posterUrl,
+      type: 'NSFW',
+      source: 'watchhentai',
+      sourceName: 'WatchHentai',
+      formatBadge: 'Series',
+      dateLabel: yearLabel,
+      durationLabel: yearLabel,
+      viewsLabel: genresText ? genresText.split('•')[0]?.trim() || null : null,
+      ratingLabel: ratingText ? `${ratingText} ★` : 'Series',
+    };
+  }
+
+  // 2. Standard cards: series, episodes, liked/3D cards
+  const likedAnchor = node.find('h3.liked-card__title a').first();
+  const dataLink = node.find('div.data a').first();
+  const h3Anchor = node.find('div.data h3 a').first();
+  const epLink = node.find('a.ep-bd-link').first();
+  const fallbackAnchor = node.find('a').first();
+
   const href = fixUrl(
-    node.find('div.data h3 a').first().attr('href') || node.find('a').first().attr('href'),
+    h3Anchor.attr('href') ||
+      likedAnchor.attr('href') ||
+      dataLink.attr('href') ||
+      epLink.attr('href') ||
+      fallbackAnchor.attr('href'),
     WATCHHENTAI_URL
   );
-  if (!title || !href) return null;
+  if (!href) return null;
 
-  const posterUrl = cleanLazyImage(node.find('img').first());
-  const dateLabel = node.find('div.buttonyear span').first().text().trim() || null;
-  const formatBadge = node.find('div.buttonuncensured span').first().text().trim() || null;
+  const serieName = node.find('div.data span.serie').first().text().trim();
+  const epHeading = node.find('div.data h3').first().text().trim();
+  const combinedEpisodeTitle =
+    serieName && epHeading && !epHeading.toLowerCase().includes(serieName.toLowerCase())
+      ? `${serieName} – ${epHeading}`
+      : epHeading || serieName;
+
+  const title =
+    h3Anchor.text().trim() ||
+    likedAnchor.text().trim() ||
+    combinedEpisodeTitle ||
+    epLink.attr('title')?.trim() ||
+    fallbackAnchor.attr('title')?.trim() ||
+    node.find('img').first().attr('alt')?.trim() ||
+    '';
+  if (!title) return null;
+
+  const posterUrl = cleanLazyImage(
+    node.find('img.ep-bd-base').first().length > 0
+      ? node.find('img.ep-bd-base').first()
+      : node.find('img').first()
+  );
+
+  const previewThumbs = parseBackdropsAttr(
+    node.find('[data-backdrops]').first().attr('data-backdrops') || node.attr('data-backdrops')
+  );
+
+  const yearOrDate = node.find('div.buttonyear span').first().text().trim() || null;
+  const videoTimeText = node.find('div.videotext div').eq(0).text().trim() || null;
+  const videoViewsText = node.find('div.videotext div').eq(1).text().trim() || null;
+  const pornDuration = node.find('span.porn-card-duration').first().text().trim() || null;
+
+  const uncBadge = node.find('div.buttonuncensured span').first().text().trim() || null;
+  const extraBadge = node.find('div.buttonextra span').first().text().trim() || null;
+  const formatBadge = uncBadge || extraBadge || null;
+
+  const durationLabel = pornDuration || yearOrDate || videoTimeText || null;
+  const viewsLabel = videoViewsText
+    ? `${videoViewsText} views`
+    : formatBadge || null;
+
+  const ratingLabel = href.includes('/series/')
+    ? 'Series'
+    : formatBadge || (href.includes('/3d/') ? '3D' : 'Episode');
 
   return {
     title,
@@ -73,10 +166,11 @@ export function toWatchHentaiCard(
     source: 'watchhentai',
     sourceName: 'WatchHentai',
     formatBadge,
-    dateLabel,
-    durationLabel: dateLabel,
-    viewsLabel: formatBadge || null,
-    ratingLabel: href.includes('/series/') ? 'Series' : 'Episode',
+    previewThumbs,
+    dateLabel: yearOrDate || videoTimeText,
+    durationLabel,
+    viewsLabel,
+    ratingLabel,
   };
 }
 
@@ -84,14 +178,50 @@ export function parseWatchHentaiCards(html: string): VideoCardItem[] {
   const $ = cheerio.load(html);
   const items: VideoCardItem[] = [];
   const seen = new Set<string>();
-  $('div.items article').each((_, el) => {
+
+  const pushNode = (el: AnyNode) => {
     const item = toWatchHentaiCard($, el);
     if (item && !seen.has(item.url)) {
       seen.add(item.url);
       items.push(item);
     }
+  };
+
+  // Prioritize main archive / grid / home featured & series sections, skip tiny sidebar widgets when archive exists
+  const hasMainArchive = $('#archive-content article').length > 0;
+  if (hasMainArchive) {
+    $('#archive-content article, #dt-tvshows article, #dt-episodes article').each((_, el) => {
+      pushNode(el);
+    });
+    return items;
+  }
+
+  // Homepage / category pages: featured series + series + recent episodes + genre blocks
+  $('section.home-featured-section article, div.items article').each((_, el) => {
+    pushNode(el);
   });
+
   return items;
+}
+
+export function parseWatchHentaiHomeSections(html: string): {
+  featuredSeries: VideoCardItem[];
+  allItems: VideoCardItem[];
+} {
+  const $ = cheerio.load(html);
+  const featuredSeries: VideoCardItem[] = [];
+  const seenSeries = new Set<string>();
+
+  $('#dt-tvshows article').each((_, el) => {
+    const item = toWatchHentaiCard($, el);
+    if (item && !seenSeries.has(item.url)) {
+      seenSeries.add(item.url);
+      featuredSeries.push(item);
+    }
+  });
+
+  const allItems = parseWatchHentaiCards(html);
+  return { featuredSeries, allItems };
 }
 
 export function parseWatchHentaiTotalPages(html: string, currentPage: number = 1): number {

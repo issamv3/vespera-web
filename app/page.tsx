@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { getMainPage, getTopics, getTopicVideos, searchVideos } from '@/lib/scraper';
 import type {
   CatalogResponse,
@@ -23,6 +24,45 @@ interface HomePageProps {
     topicUrl?: string;
     topicName?: string;
   }>;
+}
+
+export async function generateMetadata({ searchParams }: HomePageProps): Promise<Metadata> {
+  const params = await searchParams;
+  const q = (params.q || '').trim();
+  const topicName = (params.topicName || '').trim();
+  const isWh = params.source === 'watchhentai' || (params.topicUrl || '').includes('watchhentai.net');
+
+  if (q) {
+    return {
+      title: `${q} — Search Results | Vespera`,
+      description: `Browse HD videos and series matching "${q}" on Vespera.`,
+      robots: { index: false, follow: true },
+    };
+  }
+
+  if (topicName) {
+    const title = `${topicName} ${isWh ? 'Hentai' : 'HD Videos'} — Vespera`;
+    const description = `Stream ${topicName} videos and series in HD on Vespera.`;
+    return {
+      title,
+      description,
+      openGraph: { title, description, type: 'website' },
+      twitter: { card: 'summary_large_image', title, description },
+    };
+  }
+
+  if (isWh) {
+    return {
+      title: 'WatchHentai Archive — HD Series & Uncensored Episodes | Vespera',
+      description:
+        'Browse recent hentai episodes, series, uncensored releases, and 3D animation on Vespera.',
+      alternates: { canonical: '/hentai' },
+    };
+  }
+
+  return {
+    alternates: { canonical: '/' },
+  };
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
@@ -64,9 +104,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   const [catalogRes, trendingRes, topicsRes, searchRes, topicRes] = await Promise.allSettled([
     getMainPage(page, categoryIndex, true, requestedSource),
-    requestedSource === 'brazzpw'
-      ? getMainPage(1, 1, false, 'brazzpw')
-      : Promise.resolve(null),
+    getMainPage(1, 1, false, requestedSource),
     getTopics(requestedSource),
     query ? searchVideos(query, page, requestedSource) : Promise.resolve(null),
     hasTopic ? getTopicVideos(topicUrl, topicName, page) : Promise.resolve(null),
@@ -82,7 +120,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   }
 
   if (trendingRes.status === 'fulfilled' && trendingRes.value) {
-    initialTrending = trendingRes.value.items.slice(0, 8);
+    initialTrending = trendingRes.value.items.slice(0, 16);
   }
 
   if (topicsRes.status === 'fulfilled') {

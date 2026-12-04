@@ -8,6 +8,7 @@ export async function GET(req: NextRequest) {
   const page = parseInt(searchParams.get('page') || '1', 10);
   const rawSource = searchParams.get('source') || 'brazzpw';
   const source: SourceId = rawSource === 'watchhentai' ? 'watchhentai' : 'brazzpw';
+  const isShelf = searchParams.get('shelf') === '1';
 
   if (Number.isNaN(category) || category < 0 || category > 3) {
     return NextResponse.json({ error: 'Invalid category index' }, { status: 400 });
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const data = await getMainPage(page, category, true, source);
+    const data = await getMainPage(page, category, !isShelf, source);
     return NextResponse.json(data, {
       headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
     });

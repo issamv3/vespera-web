@@ -2,51 +2,51 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --md-surface: #fbf9f4;
-  --md-surface-dim: #f2eee4;
+  --md-surface: #fafafa;
+  --md-surface-dim: #f1f1f4;
   --md-surface-container-lowest: #ffffff;
-  --md-surface-container-low: #f6f3eb;
-  --md-surface-container: #efeae0;
-  --md-surface-container-high: #e7e1d4;
-  --md-surface-container-highest: #ded7c7;
-  --md-on-surface: #18150e;
-  --md-on-surface-variant: #5e5645;
-  --md-primary: #ffb703;
-  --md-primary-text: #945600;
-  --md-on-primary: #1f1400;
-  --md-primary-container: #ffdfa0;
-  --md-on-primary-container: #2e1c00;
-  --md-secondary-container: #ebe4d4;
-  --md-on-secondary-container: #282112;
-  --md-outline: #7c735e;
-  --md-outline-variant: #d8d0be;
-  --md-error: #ba1a1a;
-  --md-error-container: #ffdad6;
-  --md-on-error-container: #410002;
+  --md-surface-container-low: #f4f4f7;
+  --md-surface-container: #ececf1;
+  --md-surface-container-high: #e4e4eb;
+  --md-surface-container-highest: #dadce5;
+  --md-on-surface: #111115;
+  --md-on-surface-variant: #5e5e69;
+  --md-primary: #febc10;
+  --md-primary-text: #b45309;
+  --md-on-primary: #140e00;
+  --md-primary-container: #fef3c7;
+  --md-on-primary-container: #78350f;
+  --md-secondary-container: #e8e8ee;
+  --md-on-secondary-container: #1f1f26;
+  --md-outline: #8b8b96;
+  --md-outline-variant: #e4e4e9;
+  --md-error: #dc2626;
+  --md-error-container: #fee2e2;
+  --md-on-error-container: #7f1d1d;
 }
 
 .dark {
-  --md-surface: #0e0d09;
-  --md-surface-dim: #080705;
-  --md-surface-container-lowest: #060604;
-  --md-surface-container-low: #15140e;
-  --md-surface-container: #1d1b13;
-  --md-surface-container-high: #262318;
-  --md-surface-container-highest: #312d1f;
-  --md-on-surface: #f4efe3;
-  --md-on-surface-variant: #b3aa96;
-  --md-primary: #ffbe1a;
-  --md-primary-text: #ffbe1a;
-  --md-on-primary: #1f1400;
-  --md-primary-container: #4c3700;
-  --md-on-primary-container: #ffe294;
-  --md-secondary-container: #2b2619;
-  --md-on-secondary-container: #ebe0c8;
-  --md-outline: #918872;
-  --md-outline-variant: #342f22;
-  --md-error: #ffb4ab;
-  --md-error-container: #690005;
-  --md-on-error-container: #ffdad6;
+  --md-surface: #09090b;
+  --md-surface-dim: #050507;
+  --md-surface-container-lowest: #060608;
+  --md-surface-container-low: #101014;
+  --md-surface-container: #16161b;
+  --md-surface-container-high: #1e1e25;
+  --md-surface-container-highest: #272730;
+  --md-on-surface: #f4f4f6;
+  --md-on-surface-variant: #9ca3af;
+  --md-primary: #febc10;
+  --md-primary-text: #fbbf24;
+  --md-on-primary: #120d00;
+  --md-primary-container: #382800;
+  --md-on-primary-container: #fde68a;
+  --md-secondary-container: #1f1f27;
+  --md-on-secondary-container: #e5e7eb;
+  --md-outline: #52525b;
+  --md-outline-variant: #22222b;
+  --md-error: #f87171;
+  --md-error-container: #450a0a;
+  --md-on-error-container: #fecaca;
 }
 
 @layer base {
@@ -55,6 +55,7 @@
     background-color: var(--md-surface);
     color: var(--md-on-surface);
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -75,6 +76,17 @@
   display: none;
 }
 
+/* Footer & text links: transition color cleanly to gold/yellow on hover & press (no generic shrink) */
+.link-press-gold {
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+.link-press-gold:hover {
+  color: var(--md-primary-text);
+}
+.link-press-gold:active {
+  color: #febc10 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -82,4 +94,13 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Pre-paint protection while first-visit 18+ age gate is pending (crawlers unaffected) */
+html.age-gate-pending header,
+html.age-gate-pending main,
+html.age-gate-pending footer {
+  filter: blur(18px);
+  pointer-events: none;
+  user-select: none;
 }

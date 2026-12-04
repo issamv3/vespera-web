@@ -5,8 +5,26 @@ import TopicsDirectoryClient from '@/components/TopicsDirectoryClient';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Topics Directory — Vespera',
-  description: 'Browse all indexed categories and genres from BrazzPW and WatchHentai on Vespera.',
+  title: 'Adult Categories & Hentai Genres Directory — Vespera',
+  description:
+    'Browse all indexed adult categories and hentai genres across BrazzPW and WatchHentai on Vespera.',
+  keywords: ['adult categories', 'hentai genres', 'video tags', 'uncensored', '3d hentai', 'vespera'],
+  alternates: {
+    canonical: '/topics',
+  },
+  openGraph: {
+    title: 'Adult Categories & Hentai Genres Directory — Vespera',
+    description:
+      'Browse all indexed adult categories and hentai genres across BrazzPW and WatchHentai on Vespera.',
+    url: '/topics',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Adult Categories & Hentai Genres Directory — Vespera',
+    description:
+      'Browse all indexed adult categories and hentai genres across BrazzPW and WatchHentai on Vespera.',
+  },
 };
 
 export default async function TopicsPage() {

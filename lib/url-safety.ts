@@ -81,10 +81,106 @@ export function isAllowedSourceUrl(raw: string | null | undefined): boolean {
 export function normalizeVideoKey(raw: string): string {
   try {
     const parsed = new URL(raw.trim());
+    if (ALLOWED_BRAZZ_HOSTS.has(parsed.hostname.toLowerCase())) {
+      const idMatch = parsed.pathname.match(/^\/video\/(\d+)(?:\/|$)/);
+      if (idMatch?.[1]) {
+        return `${MAIN_URL}/video/${idMatch[1]}`;
+      }
+    }
     return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
   } catch {
     return raw.trim().replace(/\/+$/, '');
   }
+}
+
+export function encodeWatchPath(videoUrl: string, episodeUrl?: string | null): string {
+  try {
+    const parsed = new URL(videoUrl.trim());
+    const cleanPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
+
+    if (isAllowedBrazzUrl(videoUrl)) {
+      const idMatch = cleanPath.match(/^video\/(\d+)(?:\/|$)/);
+      const base = idMatch?.[1] ? `/watch/bz/${idMatch[1]}` : `/watch/bz/${cleanPath}`;
+      return base;
+    }
+
+    if (isAllowedWatchHentaiUrl(videoUrl) && cleanPath) {
+      const base = `/watch/wh/${cleanPath}`;
+      if (episodeUrl && episodeUrl !== videoUrl && isAllowedWatchHentaiUrl(episodeUrl)) {
+        const epPath = new URL(episodeUrl.trim()).pathname.replace(/^\/+|\/+$/g, '');
+        if (epPath && epPath !== cleanPath) {
+          if (/^[a-zA-Z0-9/_-]+$/.test(epPath)) {
+            return `${base}?ep=${epPath}`;
+          }
+          return `${base}?ep=${encodeURIComponent(epPath)}`;
+        }
+      }
+      return base;
+    }
+  } catch {
+    // Fallback below
+  }
+
+  const params = new URLSearchParams({ url: videoUrl });
+  if (episodeUrl && episodeUrl !== videoUrl) {
+    params.set('ep', episodeUrl);
+  }
+  return `/watch?${params.toString()}`;
+}
+
+export function resolveShortWatchUrl(sourceCode: string, slugParts: string[]): string | null {
+  if (!Array.isArray(slugParts) || slugParts.length === 0) return null;
+  const cleaned = slugParts.map((part) => {
+    try {
+      return decodeURIComponent(part).trim();
+    } catch {
+      return part.trim();
+    }
+  });
+  if (cleaned.some((p) => !p || p === '.' || p === '..' || p.includes('/') || p.includes('\\'))) {
+    return null;
+  }
+
+  if (sourceCode === 'bz') {
+    const candidate =
+      cleaned.length === 1 && /^\d+$/.test(cleaned[0])
+        ? `${MAIN_URL}/video/${cleaned[0]}/`
+        : `${MAIN_URL}/${cleaned.join('/')}/`;
+    return isAllowedBrazzUrl(candidate) ? candidate : null;
+  }
+
+  if (sourceCode === 'wh') {
+    const candidate = `${WATCHHENTAI_URL}/${cleaned.join('/')}/`;
+    return isAllowedWatchHentaiUrl(candidate) ? candidate : null;
+  }
+
+  return null;
+}
+
+export function resolveWatchEpisodeParam(
+  epParam: string | null | undefined,
+  sourceHint?: SourceId | null
+): string | null {
+  if (!epParam || typeof epParam !== 'string') return null;
+  const trimmed = epParam.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return isAllowedSourceUrl(trimmed) ? trimmed : null;
+  }
+
+  const rel = trimmed.replace(/^\/+|\/+$/g, '');
+  if (!rel || rel.includes('..') || rel.includes('\\') || /[\s:]/.test(rel)) {
+    return null;
+  }
+
+  if (sourceHint === 'brazzpw') {
+    const candidate = /^\d+$/.test(rel) ? `${MAIN_URL}/video/${rel}/` : `${MAIN_URL}/${rel}/`;
+    return isAllowedBrazzUrl(candidate) ? candidate : null;
+  }
+
+  const candidate = `${WATCHHENTAI_URL}/${rel}/`;
+  return isAllowedWatchHentaiUrl(candidate) ? candidate : null;
 }
 
 export function inferRefererForUrl(raw: string | null | undefined): string {

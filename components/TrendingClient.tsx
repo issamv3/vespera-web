@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { motion } from 'motion/react';
 import { Award, Eye, Flame } from 'lucide-react';
 import type { CatalogResponse, SourceId, VideoCardItem } from '@/lib/types';
 import { SOURCE_OPTIONS, getCategoriesForSource } from '@/lib/categories';
 import { useUserPreferences } from '@/lib/prefs';
+import { finishTopProgress, startTopProgress } from '@/lib/progress';
 import TopAppBar from './TopAppBar';
 import VideoGrid from './VideoGrid';
 import PaginationBar from './PaginationBar';
@@ -36,6 +38,7 @@ export default function TrendingClient({
     async (catIdx: number, targetPage: number, targetSource: SourceId = source) => {
       setLoading(true);
       setError(null);
+      startTopProgress();
       try {
         const res = await fetch(
           `/api/catalog?category=${catIdx}&page=${targetPage}&source=${encodeURIComponent(
@@ -54,6 +57,7 @@ export default function TrendingClient({
         setError(err instanceof Error ? err.message : 'Unable to load chart feed');
       } finally {
         setLoading(false);
+        finishTopProgress();
       }
     },
     [source]
@@ -74,63 +78,73 @@ export default function TrendingClient({
 
       <main className="flex-1">
         <section className="mx-auto max-w-[1440px] px-4 pt-6 pb-5 sm:px-6 lg:px-8">
-          <div className="rounded-xl bg-[var(--md-surface-container-low)] p-5 sm:p-6 border border-[var(--md-outline-variant)]/55">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold text-[var(--md-primary-text)]">
-                  Live Charts
-                </p>
-                <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--md-on-surface)]">
-                  Trending &amp; Top Charts
-                </h1>
-              </div>
-
-              <div
-                role="group"
-                aria-label="Chart source"
-                className="inline-flex h-10 self-start items-center rounded-lg bg-[var(--md-surface-container)] p-1 border border-[var(--md-outline-variant)]/60"
-              >
-                {SOURCE_OPTIONS.map((opt) => {
-                  const active = source === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => loadChart(opt.id === 'brazzpw' ? 1 : 0, 1, opt.id)}
-                      className={`h-8 rounded-md px-3.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)]'
-                          : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
-                      }`}
-                    >
-                      {opt.name}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold text-[var(--md-primary-text)]">
+                Live Charts
+              </p>
+              <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--md-on-surface)]">
+                Trending &amp; Top Charts
+              </h1>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              {chartTabs.map((tab) => {
-                const Icon = CHART_ICONS[tab.index] || Flame;
-                const active = categoryIndex === tab.index;
+            <div role="group" aria-label="Chart source" className="flex items-center gap-5 self-start sm:self-auto">
+              {SOURCE_OPTIONS.map((opt) => {
+                const active = source === opt.id;
                 return (
                   <button
-                    key={`${source}-${tab.index}`}
+                    key={opt.id}
                     type="button"
-                    onClick={() => loadChart(tab.index, 1, source)}
-                    className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    onClick={() => loadChart(opt.id === 'brazzpw' ? 1 : 0, 1, opt.id)}
+                    className={`relative pb-1.5 text-sm font-semibold transition-colors active:text-[#febc10] whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)] font-semibold'
-                        : 'bg-[var(--md-surface-container)] text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] border border-[var(--md-outline-variant)]/55'
+                        ? 'text-[var(--md-on-surface)]'
+                        : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
                     }`}
                   >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    <span>{tab.name}</span>
+                    <span>{opt.name}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="trending-source-underline"
+                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                        aria-hidden="true"
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--md-primary)]"
+                      />
+                    )}
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          <div className="no-scrollbar mt-4 flex items-center gap-5 overflow-x-auto border-b border-[var(--md-outline-variant)]/45">
+            {chartTabs.map((tab) => {
+              const Icon = CHART_ICONS[tab.index] || Flame;
+              const active = categoryIndex === tab.index;
+              return (
+                <button
+                  key={`${source}-${tab.index}`}
+                  type="button"
+                  onClick={() => loadChart(tab.index, 1, source)}
+                  className={`relative inline-flex items-center gap-1.5 pb-2.5 pt-1 text-xs sm:text-sm font-medium transition-colors active:text-[#febc10] cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-[var(--md-on-surface)] font-semibold'
+                      : 'text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[var(--md-primary-text)]' : ''}`} aria-hidden="true" />
+                  <span>{tab.name}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="trending-chart-underline"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--md-primary)]"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -142,6 +156,7 @@ export default function TrendingClient({
           searchQuery=""
           watchlistUrls={watchlistUrls}
           historyByUrl={historyByUrl}
+          defaultPortrait={source === 'watchhentai' && (categoryIndex === 1 || categoryIndex === 2 || categoryIndex === 3)}
           onToggleSave={toggleSave}
           onRetry={() => loadChart(categoryIndex, page, source)}
           onBrowseCatalog={() => loadChart(source === 'brazzpw' ? 1 : 0, 1, source)}

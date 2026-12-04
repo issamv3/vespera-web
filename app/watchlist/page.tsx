@@ -4,6 +4,10 @@ import WatchlistClient from '@/components/WatchlistClient';
 export const metadata: Metadata = {
   title: 'Watchlist & History — Vespera',
   description: 'Your locally saved watchlist and watch progress history on Vespera.',
+  robots: {
+    index: false,
+    follow: true,
+  },
 };
 
 interface WatchlistPageProps {

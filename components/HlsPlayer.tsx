@@ -7,13 +7,13 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   Gauge,
   Keyboard,
   Loader2,
   Maximize,
   Minimize,
   Pause,
-  PictureInPicture2,
   Play,
   RefreshCw,
   Repeat,
@@ -21,7 +21,6 @@ import {
   RotateCw,
   Settings,
   SlidersHorizontal,
-  Sparkles,
   Volume1,
   Volume2,
   VolumeX,
@@ -46,7 +45,7 @@ interface HlsLevelOption {
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-const CONTROLS_HIDE_DELAY_MS = 1000;
+const CONTROLS_HIDE_DELAY_MS = 2200;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -74,9 +73,11 @@ export default function HlsPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const volumeTrackRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draggingRef = useRef(false);
+  const volumeDraggingRef = useRef(false);
   const restoredResumeRef = useRef(false);
   const pendingQualitySwitchRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
   const lastReportedTimeRef = useRef(-1);
@@ -99,17 +100,17 @@ export default function HlsPlayer({
   const [duration, setDuration] = useState(0);
   const [bufferedEnd, setBufferedEnd] = useState(0);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const [isDraggingSeek, setIsDraggingSeek] = useState(false);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [loopEnabled, setLoopEnabled] = useState(false);
-  const [ambientGlow, setAmbientGlow] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'main' | 'speed' | 'quality' | 'shortcuts'>('main');
-  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [skipFeedback, setSkipFeedback] = useState<string | null>(null);
 
   const [hoverTime, setHoverTime] = useState<{ pct: number; time: number } | null>(null);
@@ -129,6 +130,28 @@ export default function HlsPlayer({
     ? `/api/proxy/image?url=${encodeURIComponent(posterUrl)}`
     : undefined;
 
+  const downloadableMp4Link =
+    activeLink?.type === 'MP4'
+      ? activeLink
+      : streamLinks.find((l) => l.type === 'MP4') || null;
+  const safeDownloadBase =
+    title
+      .replace(/[^a-zA-Z0-9._\-\s]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .slice(0, 80) || 'vespera-video';
+  const qualitySuffix = downloadableMp4Link?.label
+    ? `-${downloadableMp4Link.label.replace(/[^a-zA-Z0-9_-]/g, '')}`
+    : '';
+  const mp4Filename = `${safeDownloadBase}${qualitySuffix}.mp4`;
+  const mp4DownloadHref = downloadableMp4Link
+    ? `/api/proxy/media?url=${encodeURIComponent(
+        downloadableMp4Link.url
+      )}&referer=${encodeURIComponent(
+        downloadableMp4Link.referer
+      )}&download=1&filename=${encodeURIComponent(mp4Filename)}`
+    : null;
+
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
       clearTimeout(hideTimerRef.current);
@@ -141,13 +164,13 @@ export default function HlsPlayer({
       clearHideTimer();
       setControlsVisible(true);
       const playingNow = forcePlaying !== undefined ? forcePlaying : isPlaying;
-      if (playingNow && !settingsOpen && !qualityMenuOpen && !draggingRef.current) {
+      if (playingNow && !settingsOpen && !volumeOpen && !draggingRef.current) {
         hideTimerRef.current = setTimeout(() => {
           setControlsVisible(false);
         }, CONTROLS_HIDE_DELAY_MS);
       }
     },
-    [clearHideTimer, isPlaying, settingsOpen, qualityMenuOpen]
+    [clearHideTimer, isPlaying, settingsOpen, volumeOpen]
   );
 
   useEffect(() => {
@@ -292,7 +315,10 @@ export default function HlsPlayer({
       const video = videoRef.current;
       if (!video) return;
       const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
-      const target = maxDur > 0 ? Math.min(Math.max(0, video.currentTime + delta), maxDur) : Math.max(0, video.currentTime + delta);
+      const target =
+        maxDur > 0
+          ? Math.min(Math.max(0, video.currentTime + delta), maxDur)
+          : Math.max(0, video.currentTime + delta);
       video.currentTime = target;
       setCurrentTime(target);
       flushProgress(target, maxDur || 0);
@@ -326,9 +352,9 @@ export default function HlsPlayer({
   }, []);
 
   const handleStageTap = useCallback(() => {
-    if (settingsOpen || qualityMenuOpen) {
+    if (settingsOpen || volumeOpen) {
       setSettingsOpen(false);
-      setQualityMenuOpen(false);
+      setVolumeOpen(false);
       setSettingsTab('main');
       scheduleHideControls();
       return;
@@ -336,14 +362,12 @@ export default function HlsPlayer({
 
     const video = videoRef.current;
     if (!controlsVisible) {
-      // HUD hidden: reveal controls ONLY, do NOT pause playback
       scheduleHideControls(video ? !video.paused : true);
       return;
     }
 
-    // HUD visible: toggle play/pause
     togglePlay();
-  }, [controlsVisible, qualityMenuOpen, scheduleHideControls, settingsOpen, togglePlay]);
+  }, [controlsVisible, scheduleHideControls, settingsOpen, togglePlay, volumeOpen]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const tag = (e.target as HTMLElement)?.tagName;
@@ -392,7 +416,7 @@ export default function HlsPlayer({
 
   const handleSelectLinkQuality = (idx: number) => {
     if (idx === safeLinkIndex) {
-      setQualityMenuOpen(false);
+      setSettingsOpen(false);
       setSettingsTab('main');
       return;
     }
@@ -405,7 +429,6 @@ export default function HlsPlayer({
     }
     setPlaybackError(null);
     setSelectedLinkIndex(idx);
-    setQualityMenuOpen(false);
     setSettingsOpen(false);
     setSettingsTab('main');
     scheduleHideControls();
@@ -416,20 +439,55 @@ export default function HlsPlayer({
       hlsRef.current.currentLevel = levelIndex;
     }
     setSelectedHlsLevel(levelIndex);
-    setQualityMenuOpen(false);
     setSettingsOpen(false);
     setSettingsTab('main');
     scheduleHideControls();
   };
 
-  const handleVolumeSlider = (val: number) => {
+  const applyVolume = (val: number) => {
+    const clamped = Math.min(1, Math.max(0, val));
     const video = videoRef.current;
-    setVolume(val);
-    setIsMuted(val === 0);
+    setVolume(clamped);
+    setIsMuted(clamped === 0);
     if (video) {
-      video.volume = val;
-      video.muted = val === 0;
+      video.volume = clamped;
+      video.muted = clamped === 0;
     }
+  };
+
+  const computeVolumeFromClientY = (clientY: number): number | null => {
+    const track = volumeTrackRef.current;
+    if (!track) return null;
+    const rect = track.getBoundingClientRect();
+    if (rect.height <= 0) return null;
+    return Math.min(1, Math.max(0, (rect.bottom - clientY) / rect.height));
+  };
+
+  const handleVolumePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const val = computeVolumeFromClientY(e.clientY);
+    if (val === null) return;
+    volumeDraggingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    applyVolume(val);
+    scheduleHideControls();
+  };
+
+  const handleVolumePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!volumeDraggingRef.current) return;
+    const val = computeVolumeFromClientY(e.clientY);
+    if (val !== null) {
+      applyVolume(val);
+    }
+  };
+
+  const handleVolumePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!volumeDraggingRef.current) return;
+    volumeDraggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    scheduleHideControls();
   };
 
   const computeTimeFromClientX = (clientX: number): { pct: number; time: number } | null => {
@@ -445,6 +503,7 @@ export default function HlsPlayer({
     const calc = computeTimeFromClientX(e.clientX);
     if (!calc) return;
     draggingRef.current = true;
+    setIsDraggingSeek(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     setScrubTime(calc.time);
     setHoverTime(calc);
@@ -478,25 +537,12 @@ export default function HlsPlayer({
       flushProgress(scrubTime, duration);
     }
     draggingRef.current = false;
+    setIsDraggingSeek(false);
     setScrubTime(null);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     scheduleHideControls();
-  };
-
-  const handlePiP = async () => {
-    const video = videoRef.current;
-    if (!video || !document.pictureInPictureEnabled) return;
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-      } else {
-        await video.requestPictureInPicture();
-      }
-    } catch {
-      // PiP unavailable
-    }
   };
 
   const hasMultiLinkQuality = streamLinks.length > 1;
@@ -514,18 +560,12 @@ export default function HlsPlayer({
   const displayTime = scrubTime !== null ? scrubTime : currentTime;
   const progressPct = duration > 0 ? Math.min(100, (displayTime / duration) * 100) : 0;
   const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
-  const hudVisible = controlsVisible || !isPlaying || settingsOpen || qualityMenuOpen;
+  const effectiveVolumePct = (isMuted ? 0 : volume) * 100;
+  const hudVisible = controlsVisible || !isPlaying || settingsOpen || volumeOpen;
 
   return (
     <div className="relative">
-      {ambientGlow && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-3 -z-10 rounded-2xl bg-[radial-gradient(ellipse_at_center,rgba(255,190,26,0.14),transparent_70%)] blur-2xl"
-        />
-      )}
-
-      {/* Cinema Stage */}
+      {/* JW Player 8.6.2 (WatchHentai-Style) Cinema Stage */}
       <div
         ref={containerRef}
         tabIndex={0}
@@ -537,14 +577,17 @@ export default function HlsPlayer({
           }
         }}
         onMouseLeave={() => {
-          if (isPlaying && !settingsOpen && !qualityMenuOpen && !draggingRef.current) {
+          if (!volumeDraggingRef.current) {
+            setVolumeOpen(false);
+          }
+          if (isPlaying && !settingsOpen && !draggingRef.current) {
             clearHideTimer();
             setControlsVisible(false);
           }
         }}
-        className={`group/player relative aspect-video w-full max-h-[82vh] overflow-hidden bg-black shadow-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-primary)] ${
-          isFullscreen ? 'rounded-none max-h-none' : 'rounded-xl'
-        } ${!hudVisible && isPlaying ? 'cursor-none' : ''}`}
+        className={`group/player relative aspect-video w-full overflow-hidden rounded-none bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-[#febc10] ${
+          !hudVisible && isPlaying ? 'cursor-none' : ''
+        }`}
       >
         {proxiedStreamUrl && !playbackError ? (
           <>
@@ -624,21 +667,21 @@ export default function HlsPlayer({
               className="h-full w-full cursor-pointer object-contain"
             />
 
-            {/* Skip Toast Feedback (±10s) */}
+            {/* Skip Feedback (±10s) */}
             {skipFeedback && (
-              <div className="pointer-events-none absolute left-1/2 top-6 z-20 -translate-x-1/2 rounded-lg bg-black/80 px-3 py-1.5 text-xs font-mono font-semibold text-white tabular-nums">
+              <div className="pointer-events-none absolute left-1/2 top-6 z-20 -translate-x-1/2 rounded-[2px] bg-black/80 px-3 py-1 font-mono text-xs font-semibold text-white tabular-nums">
                 {skipFeedback}
               </div>
             )}
 
-            {/* Buffering Indicator */}
+            {/* Center Buffering Spinner */}
             {isBuffering && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                 <Loader2 className="h-11 w-11 animate-spin text-white/90" aria-hidden="true" />
               </div>
             )}
 
-            {/* Borderless Icon-Only YouTube-Style Center Play Icon */}
+            {/* JW Player 8 Center Display Play Icon (75x75 borderless hitbox) */}
             {!isPlaying && !isBuffering && (
               <button
                 type="button"
@@ -647,20 +690,27 @@ export default function HlsPlayer({
                   togglePlay();
                 }}
                 aria-label="Play video"
-                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-16 w-16 items-center justify-center text-white/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.85)] transition-transform duration-150 hover:scale-110 hover:text-white cursor-pointer"
+                className="absolute left-1/2 top-1/2 z-10 flex h-14 w-14 sm:h-[75px] sm:w-[75px] -translate-x-1/2 -translate-y-1/2 items-center justify-center text-white/95 drop-shadow-[0_0_20px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:scale-105 active:scale-90 hover:text-white cursor-pointer"
               >
-                <Play className="h-12 w-12 sm:h-14 sm:w-14 fill-current" aria-hidden="true" />
+                <Play className="h-9 w-9 sm:h-11 sm:w-11 fill-current" aria-hidden="true" />
               </button>
             )}
 
-            {/* Borderless Icon-Only Control Bar */}
+            {/* JW8 Controls Backdrop Gradient */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-44 sm:h-56 bg-gradient-to-b from-transparent via-black/40 to-black/60 transition-opacity duration-200 ${
+                hudVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+
+            {/* JW8 Bottom Control Bar (max-height 72px: 17px time slider + 44px button row) */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 sm:gap-1.5 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-2.5 pt-8 pb-2 sm:px-4 sm:pt-12 sm:pb-3 transition-opacity duration-200 ${
+              className={`absolute inset-x-0 bottom-0 z-20 flex max-h-[72px] flex-col justify-end pb-1 transition-opacity duration-200 ${
                 hudVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}
             >
-              {/* Fast & Smooth Pointer-Captured Seekbar */}
+              {/* .jw-slider-time: 17px hit height, 12px horizontal padding, flat 3px->5px rail & white 13px knob */}
               <div
                 ref={progressRef}
                 role="slider"
@@ -676,45 +726,53 @@ export default function HlsPlayer({
                 onPointerLeave={() => {
                   if (!draggingRef.current) setHoverTime(null);
                 }}
-                className="group/bar relative flex h-5 w-full cursor-pointer items-center touch-none select-none"
+                className="group/bar relative flex h-[17px] w-full cursor-pointer items-center px-3 touch-none select-none"
               >
                 {hoverTime && (
                   <div
-                    style={{ left: `${Math.min(94, Math.max(6, hoverTime.pct))}%` }}
-                    className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded bg-black/90 px-2 py-0.5 text-[11px] font-mono font-medium tabular-nums text-white"
+                    style={{ left: `${Math.min(95, Math.max(5, hoverTime.pct))}%` }}
+                    className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-[1px] bg-white px-2.5 py-1 text-[10px] font-medium leading-none tabular-nums text-black shadow-md"
                   >
                     {formatTime(hoverTime.time)}
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-white"
+                    />
                   </div>
                 )}
-                <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/25 transition-[height] duration-100 group-hover/bar:h-1.5">
+
+                <div className="relative h-[3px] w-full bg-white/20 transition-[height] duration-150 group-hover/bar:h-[5px]">
                   <div
                     style={{ width: `${bufferedPct}%` }}
                     className="absolute inset-y-0 left-0 bg-white/40"
                   />
                   <div
                     style={{ width: `${progressPct}%` }}
-                    className="absolute inset-y-0 left-0 rounded-full bg-[var(--md-primary)]"
+                    className="absolute inset-y-0 left-0 bg-[#febc10]"
+                  />
+                  <div
+                    style={{ left: `${progressPct}%` }}
+                    className={`pointer-events-none absolute top-1/2 h-[13px] w-[13px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_10px_rgba(0,0,0,0.4)] transition-transform duration-150 ${
+                      isDraggingSeek ? 'scale-100' : 'scale-0 group-hover/bar:scale-100'
+                    }`}
                   />
                 </div>
-                <div
-                  style={{ left: `${progressPct}%` }}
-                  className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 scale-0 rounded-full bg-[var(--md-primary)] shadow-md transition-transform duration-100 group-hover/bar:scale-100"
-                />
               </div>
 
-              {/* Icon-Only Action Controls */}
-              <div className="flex items-center justify-between gap-1 sm:gap-2">
-                <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+              {/* .jw-button-container: 44px height, 12px horizontal padding, exact WatchHentai button order */}
+              <div className="flex h-[44px] w-full items-center justify-between px-3">
+                {/* Left Group: Play/Pause, Rewind 10s, Forward 10s, Elapsed / Duration */}
+                <div className="flex min-w-0 items-center">
                   <button
                     type="button"
                     onClick={togglePlay}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 transition-colors cursor-pointer"
+                    className="flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                   >
                     {isPlaying ? (
-                      <Pause className="h-5 w-5 fill-current" aria-hidden="true" />
+                      <Pause className="h-[22px] w-[22px] sm:h-6 sm:w-6 fill-current" aria-hidden="true" />
                     ) : (
-                      <Play className="h-5 w-5 fill-current ml-0.5" aria-hidden="true" />
+                      <Play className="h-[22px] w-[22px] sm:h-6 sm:w-6 fill-current" aria-hidden="true" />
                     )}
                   </button>
 
@@ -723,10 +781,12 @@ export default function HlsPlayer({
                     onClick={() => seekBy(-10)}
                     aria-label="Rewind 10 seconds"
                     title="Rewind 10s (J)"
-                    className="flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-lg px-1.5 text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+                    className="group/rew relative flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                   >
-                    <RotateCcw className="h-[17px] w-[17px]" aria-hidden="true" />
-                    <span className="text-[10px] font-mono font-semibold tabular-nums">10</span>
+                    <RotateCcw className="h-[22px] w-[22px] sm:h-6 sm:w-6 stroke-[1.9] transition-transform duration-150 group-active/rew:-rotate-45" aria-hidden="true" />
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center pt-[2px] text-[8.5px] font-bold leading-none tabular-nums">
+                      10
+                    </span>
                   </button>
 
                   <button
@@ -734,194 +794,161 @@ export default function HlsPlayer({
                     onClick={() => seekBy(10)}
                     aria-label="Forward 10 seconds"
                     title="Forward 10s (L)"
-                    className="flex h-9 shrink-0 items-center justify-center gap-0.5 rounded-lg px-1.5 text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+                    className="group/fwd relative flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                   >
-                    <RotateCw className="h-[17px] w-[17px]" aria-hidden="true" />
-                    <span className="text-[10px] font-mono font-semibold tabular-nums">10</span>
+                    <RotateCw className="h-[22px] w-[22px] sm:h-6 sm:w-6 stroke-[1.9] transition-transform duration-150 group-active/fwd:rotate-45" aria-hidden="true" />
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center pt-[2px] text-[8.5px] font-bold leading-none tabular-nums">
+                      10
+                    </span>
                   </button>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      aria-label={isMuted ? 'Unmute' : 'Mute'}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
-                    >
-                      {isMuted || volume === 0 ? (
-                        <VolumeX className="h-[18px] w-[18px]" aria-hidden="true" />
-                      ) : volume < 0.5 ? (
-                        <Volume1 className="h-[18px] w-[18px]" aria-hidden="true" />
-                      ) : (
-                        <Volume2 className="h-[18px] w-[18px]" aria-hidden="true" />
-                      )}
-                    </button>
-                    <label htmlFor="player-volume-slider" className="sr-only">
-                      Volume
-                    </label>
-                    <input
-                      id="player-volume-slider"
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      value={isMuted ? 0 : volume}
-                      onChange={(e) => handleVolumeSlider(parseFloat(e.target.value))}
-                      className="hidden sm:block h-1 w-20 cursor-pointer accent-[var(--md-primary)]"
-                    />
-                  </div>
-
-                  <span className="ml-1 font-mono text-[11px] sm:text-xs tabular-nums text-white/90 whitespace-nowrap">
+                  <span className="px-2 sm:px-2.5 text-xs font-medium leading-[44px] tabular-nums text-white whitespace-nowrap select-none">
                     {formatTime(displayTime)} / {formatTime(duration)}
                   </span>
                 </div>
 
-                {/* Right Controls */}
-                <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-                  {hasMultiQuality && currentQualityLabel && (
+                {/* Right Group: Volume (with vertical popover), Settings, Fullscreen */}
+                <div className="flex shrink-0 items-center">
+                  <div
+                    className="relative flex items-center"
+                    onMouseEnter={() => setVolumeOpen(true)}
+                    onMouseLeave={() => {
+                      if (!volumeDraggingRef.current) setVolumeOpen(false);
+                    }}
+                  >
                     <button
                       type="button"
-                      data-testid="player-quality-btn"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        setQualityMenuOpen((open) => !open);
-                      }}
-                      aria-expanded={qualityMenuOpen}
-                      aria-label={`Select video quality (${currentQualityLabel})`}
-                      title={`Quality: ${currentQualityLabel}`}
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                        qualityMenuOpen
-                          ? 'bg-white/20 text-[var(--md-primary)]'
-                          : 'text-white/95 hover:bg-white/15'
-                      }`}
+                      onClick={toggleMute}
+                      aria-label={isMuted ? 'Unmute' : 'Mute'}
+                      className="flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                     >
-                      <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+                      {isMuted || volume === 0 ? (
+                        <VolumeX className="h-[22px] w-[22px] sm:h-6 sm:w-6" aria-hidden="true" />
+                      ) : volume < 0.5 ? (
+                        <Volume1 className="h-[22px] w-[22px] sm:h-6 sm:w-6" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="h-[22px] w-[22px] sm:h-6 sm:w-6" aria-hidden="true" />
+                      )}
                     </button>
+
+                    {/* JW8 Vertical Volume Popover (88px x 5px rail + 13px white knob) */}
+                    {volumeOpen && (
+                      <div
+                        className="hidden sm:flex absolute bottom-[44px] left-1/2 -translate-x-1/2 flex-col items-center justify-center rounded-[2px] bg-[#1c1c1c]/95 px-3 py-3 shadow-xl z-30"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div
+                          ref={volumeTrackRef}
+                          role="slider"
+                          aria-label="Volume"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(effectiveVolumePct)}
+                          tabIndex={0}
+                          onPointerDown={handleVolumePointerDown}
+                          onPointerMove={handleVolumePointerMove}
+                          onPointerUp={handleVolumePointerEnd}
+                          onPointerCancel={handleVolumePointerEnd}
+                          className="relative flex h-[88px] w-4 cursor-pointer items-center justify-center touch-none select-none"
+                        >
+                          <div className="relative h-full w-[5px] bg-white/20">
+                            <div
+                              style={{ height: `${effectiveVolumePct}%` }}
+                              className="absolute inset-x-0 bottom-0 bg-[#febc10]"
+                            />
+                            <div
+                              style={{ bottom: `${effectiveVolumePct}%` }}
+                              className="pointer-events-none absolute left-1/2 h-[13px] w-[13px] -translate-x-1/2 translate-y-1/2 rounded-full bg-white shadow-[0_0_10px_rgba(0,0,0,0.4)]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {mp4DownloadHref && (
+                    <a
+                      href={mp4DownloadHref}
+                      download={mp4Filename}
+                      data-testid="player-download-btn"
+                      aria-label={`Download ${downloadableMp4Link?.label || 'MP4'} video`}
+                      title={`Download MP4${downloadableMp4Link?.label ? ` (${downloadableMp4Link.label})` : ''}`}
+                      className="group/dl flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:text-[#febc10] transition-colors cursor-pointer"
+                    >
+                      <Download
+                        className="h-[20px] w-[20px] sm:h-[22px] sm:w-[22px] transition-transform duration-150 group-active/dl:translate-y-0.5"
+                        aria-hidden="true"
+                      />
+                    </a>
                   )}
 
                   <button
                     type="button"
+                    data-testid="player-quality-btn"
                     onClick={() => {
-                      setQualityMenuOpen(false);
+                      setVolumeOpen(false);
                       setSettingsOpen((open) => !open);
                       setSettingsTab('main');
                     }}
                     aria-expanded={settingsOpen}
-                    aria-label="Player settings"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-white/95 hover:bg-white/15 transition-transform duration-150 cursor-pointer"
+                    aria-label={
+                      currentQualityLabel
+                        ? `Player settings (Quality: ${currentQualityLabel})`
+                        : 'Player settings'
+                    }
+                    className="relative flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                   >
                     <Settings
-                      className={`h-[18px] w-[18px] transition-transform duration-200 ${
-                        settingsOpen ? 'rotate-45 text-[var(--md-primary)]' : ''
+                      className={`h-[22px] w-[22px] sm:h-6 sm:w-6 transition-transform duration-200 ${
+                        settingsOpen ? 'rotate-45 text-white' : ''
                       }`}
                       aria-hidden="true"
                     />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePiP}
-                    aria-label="Picture in Picture"
-                    className="hidden sm:flex h-9 w-9 items-center justify-center rounded-lg text-white/95 hover:bg-white/15 transition-colors cursor-pointer"
-                  >
-                    <PictureInPicture2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                    {settingsOpen && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-2.5 bottom-0 h-[3px] bg-[#febc10]"
+                      />
+                    )}
                   </button>
 
                   <button
                     type="button"
                     onClick={toggleFullscreen}
                     aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-white/95 hover:bg-white/15 transition-colors cursor-pointer"
+                    className="flex h-10 w-10 sm:h-[44px] sm:w-[44px] shrink-0 items-center justify-center text-white/90 hover:text-white active:scale-85 transition-transform duration-100 cursor-pointer"
                   >
                     {isFullscreen ? (
-                      <Minimize className="h-[18px] w-[18px]" aria-hidden="true" />
+                      <Minimize className="h-[22px] w-[22px] sm:h-6 sm:w-6" aria-hidden="true" />
                     ) : (
-                      <Maximize className="h-[18px] w-[18px]" aria-hidden="true" />
+                      <Maximize className="h-[22px] w-[22px] sm:h-6 sm:w-6" aria-hidden="true" />
                     )}
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Dedicated Quality Selector Popover (Only when multiple qualities exist) */}
-            {hasMultiQuality && qualityMenuOpen && (
-              <div
-                role="dialog"
-                aria-label="Video quality menu"
-                onClick={(e) => e.stopPropagation()}
-                className="absolute right-2.5 bottom-14 sm:right-4 sm:bottom-16 z-30 w-52 max-w-[calc(100%-1.25rem)] max-h-[calc(100%-4rem)] overflow-y-auto rounded-xl bg-[#14130f]/95 p-1.5 text-white shadow-2xl backdrop-blur-md"
-              >
-                <div className="border-b border-white/10 px-3 py-2 text-xs font-semibold text-white/90">
-                  Stream Quality
-                </div>
-                <div className="mt-1 flex flex-col gap-0.5">
-                  {hasMultiLinkQuality
-                    ? streamLinks.map((lnk, idx) => (
-                        <button
-                          key={`${lnk.url}-${idx}`}
-                          type="button"
-                          onClick={() => handleSelectLinkQuality(idx)}
-                          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
-                        >
-                          <span className="font-medium tabular-nums">
-                            {lnk.label || `Source ${idx + 1}`}
-                          </span>
-                          {safeLinkIndex === idx && (
-                            <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
-                          )}
-                        </button>
-                      ))
-                    : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectHlsQuality(-1)}
-                          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
-                        >
-                          <span className="font-medium">Auto (Adaptive)</span>
-                          {selectedHlsLevel === -1 && (
-                            <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
-                          )}
-                        </button>
-                        {hlsLevels.map((lvl) => (
-                          <button
-                            key={lvl.index}
-                            type="button"
-                            onClick={() => handleSelectHlsQuality(lvl.index)}
-                            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
-                          >
-                            <span className="font-medium tabular-nums">{lvl.label}</span>
-                            {selectedHlsLevel === lvl.index && (
-                              <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
-                            )}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                </div>
-              </div>
-            )}
-
-            {/* YouTube-Style Settings Panel */}
+            {/* JW Player 8 Flat Dark Settings Popover */}
             {settingsOpen && (
               <div
                 role="dialog"
                 aria-label="Player settings menu"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute right-2.5 bottom-14 sm:right-4 sm:bottom-16 z-30 w-64 max-w-[calc(100%-1.25rem)] max-h-[calc(100%-4rem)] overflow-y-auto rounded-xl bg-[#14130f]/95 p-1.5 text-white shadow-2xl backdrop-blur-md"
+                className="absolute right-3 bottom-[54px] z-30 w-60 max-w-[calc(100%-1.5rem)] max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-[2px] bg-[#1c1c1c]/95 py-1 text-white shadow-2xl"
               >
                 {settingsTab === 'main' && (
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col">
                     {hasMultiQuality && currentQualityLabel && (
                       <button
                         type="button"
                         onClick={() => setSettingsTab('quality')}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
+                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs hover:bg-white/10 active:bg-white/15 cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5">
-                          <SlidersHorizontal className="h-4 w-4 text-[var(--md-primary)]" aria-hidden="true" />
+                          <SlidersHorizontal className="h-4 w-4 text-[#febc10]" aria-hidden="true" />
                           <span className="font-medium">Quality</span>
                         </span>
-                        <span className="flex items-center gap-1 text-white/70 tabular-nums">
+                        <span className="flex items-center gap-1 text-white/75 tabular-nums">
                           <span>{currentQualityLabel}</span>
                           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </span>
@@ -931,13 +958,13 @@ export default function HlsPlayer({
                     <button
                       type="button"
                       onClick={() => setSettingsTab('speed')}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs hover:bg-white/10 active:bg-white/15 cursor-pointer"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Gauge className="h-4 w-4 text-[var(--md-primary)]" aria-hidden="true" />
+                        <Gauge className="h-4 w-4 text-[#febc10]" aria-hidden="true" />
                         <span className="font-medium">Playback speed</span>
                       </span>
-                      <span className="flex items-center gap-1 text-white/70 tabular-nums">
+                      <span className="flex items-center gap-1 text-white/75 tabular-nums">
                         <span>{playbackRate === 1 ? 'Normal' : `${playbackRate}x`}</span>
                         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
@@ -948,19 +975,19 @@ export default function HlsPlayer({
                       role="switch"
                       aria-checked={loopEnabled}
                       onClick={() => setLoopEnabled((v) => !v)}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs hover:bg-white/10 active:bg-white/15 cursor-pointer"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Repeat className="h-4 w-4 text-[var(--md-primary)]" aria-hidden="true" />
+                        <Repeat className="h-4 w-4 text-[#febc10]" aria-hidden="true" />
                         <span className="font-medium">Loop video</span>
                       </span>
                       <span
-                        className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
-                          loopEnabled ? 'bg-[var(--md-primary)]' : 'bg-white/25'
+                        className={`inline-flex h-4 w-8 items-center rounded-full p-0.5 transition-colors ${
+                          loopEnabled ? 'bg-[#febc10]' : 'bg-white/25'
                         }`}
                       >
                         <span
-                          className={`h-4 w-4 rounded-full transition-transform ${
+                          className={`h-3 w-3 rounded-full transition-transform ${
                             loopEnabled ? 'translate-x-4 bg-black' : 'translate-x-0 bg-white'
                           }`}
                         />
@@ -969,48 +996,24 @@ export default function HlsPlayer({
 
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={ambientGlow}
-                      onClick={() => setAmbientGlow((v) => !v)}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Sparkles className="h-4 w-4 text-[var(--md-primary)]" aria-hidden="true" />
-                        <span className="font-medium">Ambient mode</span>
-                      </span>
-                      <span
-                        className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
-                          ambientGlow ? 'bg-[var(--md-primary)]' : 'bg-white/25'
-                        }`}
-                      >
-                        <span
-                          className={`h-4 w-4 rounded-full transition-transform ${
-                            ambientGlow ? 'translate-x-4 bg-black' : 'translate-x-0 bg-white'
-                          }`}
-                        />
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => setSettingsTab('shortcuts')}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs hover:bg-white/10 cursor-pointer"
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs hover:bg-white/10 active:bg-white/15 cursor-pointer"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Keyboard className="h-4 w-4 text-[var(--md-primary)]" aria-hidden="true" />
+                        <Keyboard className="h-4 w-4 text-[#febc10]" aria-hidden="true" />
                         <span className="font-medium">Shortcuts</span>
                       </span>
-                      <ChevronRight className="h-3.5 w-3.5 text-white/70" aria-hidden="true" />
+                      <ChevronRight className="h-3.5 w-3.5 text-white/75" aria-hidden="true" />
                     </button>
                   </div>
                 )}
 
                 {settingsTab === 'quality' && hasMultiQuality && (
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col">
                     <button
                       type="button"
                       onClick={() => setSettingsTab('main')}
-                      className="mb-1 flex items-center gap-2 border-b border-white/10 px-2.5 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
+                      className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
                     >
                       <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                       <span>Quality</span>
@@ -1021,11 +1024,11 @@ export default function HlsPlayer({
                             key={`${lnk.url}-${idx}`}
                             type="button"
                             onClick={() => handleSelectLinkQuality(idx)}
-                            className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs hover:bg-white/10 cursor-pointer"
+                            className="flex w-full items-center justify-between px-3.5 py-2 text-xs hover:bg-white/10 cursor-pointer"
                           >
                             <span className="tabular-nums">{lnk.label || `Source ${idx + 1}`}</span>
                             {safeLinkIndex === idx && (
-                              <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+                              <Check className="h-3.5 w-3.5 text-[#febc10]" aria-hidden="true" />
                             )}
                           </button>
                         ))
@@ -1034,11 +1037,11 @@ export default function HlsPlayer({
                           <button
                             type="button"
                             onClick={() => handleSelectHlsQuality(-1)}
-                            className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs hover:bg-white/10 cursor-pointer"
+                            className="flex w-full items-center justify-between px-3.5 py-2 text-xs hover:bg-white/10 cursor-pointer"
                           >
                             <span>Auto</span>
                             {selectedHlsLevel === -1 && (
-                              <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+                              <Check className="h-3.5 w-3.5 text-[#febc10]" aria-hidden="true" />
                             )}
                           </button>
                           {hlsLevels.map((lvl) => (
@@ -1046,11 +1049,11 @@ export default function HlsPlayer({
                               key={lvl.index}
                               type="button"
                               onClick={() => handleSelectHlsQuality(lvl.index)}
-                              className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs hover:bg-white/10 cursor-pointer"
+                              className="flex w-full items-center justify-between px-3.5 py-2 text-xs hover:bg-white/10 cursor-pointer"
                             >
                               <span className="tabular-nums">{lvl.label}</span>
                               {selectedHlsLevel === lvl.index && (
-                                <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+                                <Check className="h-3.5 w-3.5 text-[#febc10]" aria-hidden="true" />
                               )}
                             </button>
                           ))}
@@ -1060,11 +1063,11 @@ export default function HlsPlayer({
                 )}
 
                 {settingsTab === 'speed' && (
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col">
                     <button
                       type="button"
                       onClick={() => setSettingsTab('main')}
-                      className="mb-1 flex items-center gap-2 border-b border-white/10 px-2.5 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
+                      className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
                     >
                       <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                       <span>Playback speed</span>
@@ -1074,11 +1077,11 @@ export default function HlsPlayer({
                         key={spd}
                         type="button"
                         onClick={() => handleSpeedChange(spd)}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs hover:bg-white/10 cursor-pointer"
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-xs hover:bg-white/10 cursor-pointer"
                       >
                         <span className="tabular-nums">{spd === 1 ? 'Normal' : `${spd}x`}</span>
                         {playbackRate === spd && (
-                          <Check className="h-3.5 w-3.5 text-[var(--md-primary)]" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-[#febc10]" aria-hidden="true" />
                         )}
                       </button>
                     ))}
@@ -1086,31 +1089,31 @@ export default function HlsPlayer({
                 )}
 
                 {settingsTab === 'shortcuts' && (
-                  <div className="flex flex-col gap-1.5 pb-1">
+                  <div className="flex flex-col gap-1.5 pb-1.5">
                     <button
                       type="button"
                       onClick={() => setSettingsTab('main')}
-                      className="flex items-center gap-2 border-b border-white/10 px-2.5 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
+                      className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/5 cursor-pointer"
                     >
                       <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                       <span>Keyboard shortcuts</span>
                     </button>
-                    <div className="space-y-1.5 px-3 py-1 text-[11px] text-white/80">
+                    <div className="space-y-1.5 px-3.5 py-1 text-[11px] text-white/85">
                       <div className="flex justify-between">
                         <span>Play / Pause</span>
-                        <span className="font-mono text-[var(--md-primary)]">Space / K</span>
+                        <span className="font-mono text-[#febc10]">Space / K</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Seek ±10s</span>
-                        <span className="font-mono text-[var(--md-primary)]">← → / J L</span>
+                        <span className="font-mono text-[#febc10]">← → / J L</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Jump 0%–90%</span>
-                        <span className="font-mono text-[var(--md-primary)]">0 – 9</span>
+                        <span className="font-mono text-[#febc10]">0 – 9</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Mute / Fullscreen</span>
-                        <span className="font-mono text-[var(--md-primary)]">M / F</span>
+                        <span className="font-mono text-[#febc10]">M / F</span>
                       </div>
                     </div>
                   </div>
@@ -1131,21 +1134,21 @@ export default function HlsPlayer({
             <div className="relative z-10 flex flex-col items-center px-6 text-center">
               {resolving ? (
                 <>
-                  <Loader2 className="h-10 w-10 animate-spin text-[var(--md-primary)]" aria-hidden="true" />
+                  <Loader2 className="h-10 w-10 animate-spin text-[#febc10]" aria-hidden="true" />
                   <p className="mt-3 text-sm font-medium text-white">
                     Loading stream...
                   </p>
                 </>
               ) : (
                 <>
-                  <AlertTriangle className="h-9 w-9 text-[var(--md-primary)]" aria-hidden="true" />
+                  <AlertTriangle className="h-9 w-9 text-[#febc10]" aria-hidden="true" />
                   <p className="mt-2 max-w-md text-sm font-medium text-white">
                     {resolveError || playbackError || 'Unable to load stream for this video.'}
                   </p>
                   <button
                     type="button"
                     onClick={onRetryResolve}
-                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--md-primary)] px-4 text-xs font-semibold text-[var(--md-on-primary)] cursor-pointer"
+                    className="mt-4 inline-flex h-9 items-center gap-2 rounded-[2px] bg-[#febc10] px-4 text-xs font-semibold text-black active:scale-95 transition-transform cursor-pointer"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Retry</span>

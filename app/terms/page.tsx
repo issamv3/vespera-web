@@ -7,6 +7,7 @@ import SiteFooter from '@/components/SiteFooter';
 export const metadata: Metadata = {
   title: 'Policies & Terms of Use — Vespera',
   description: 'Platform policies, 18+ eligibility requirements, content guidelines, and terms of use for Vespera.',
+  alternates: { canonical: '/terms' },
 };
 
 const POLICY_SECTIONS = [
@@ -38,7 +39,7 @@ export default function TermsPage() {
       <TopAppBar />
 
       <main className="mx-auto w-full max-w-[1000px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="rounded-xl border border-[var(--md-outline-variant)]/55 bg-[var(--md-surface-container-low)] p-6 sm:p-8">
+        <div>
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--md-primary-text)]">
             <FileText className="h-4 w-4" aria-hidden="true" />
             <span>Terms &amp; Policies</span>
@@ -66,13 +67,13 @@ export default function TermsPage() {
           <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--md-outline-variant)]/45 pt-5">
             <Link
               href="/privacy"
-              className="inline-flex h-9 items-center rounded-lg bg-[var(--md-primary)] px-4 text-sm font-semibold text-[var(--md-on-primary)] hover:opacity-90 transition-opacity"
+              className="inline-flex h-10 items-center rounded-lg bg-[var(--md-primary)] px-4 text-sm font-semibold text-[var(--md-on-primary)] transition-all hover:brightness-105 active:brightness-115"
             >
               Read Privacy Policy
             </Link>
             <Link
               href="/"
-              className="inline-flex h-9 items-center rounded-lg border border-[var(--md-outline-variant)] bg-[var(--md-surface)] px-4 text-sm font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)] transition-colors"
+              className="link-press-gold inline-flex h-10 items-center rounded-lg bg-[var(--md-surface-container)] px-4 text-sm font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)]"
             >
               Back to Catalog
             </Link>

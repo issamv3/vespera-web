@@ -44,22 +44,22 @@ export default function HorizontalShelf({
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {actions}
-          <div className="hidden sm:flex items-center gap-1">
+          <div className="hidden sm:flex items-center gap-0.5">
             <button
               type="button"
               onClick={() => scrollByStep(-1)}
               aria-label={`Scroll ${title} left`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--md-outline-variant)]/55 bg-[var(--md-surface-container-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] transition-colors cursor-pointer"
+              className="group/left inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10] transition-colors cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              <ChevronLeft className="h-4 w-4 transition-transform duration-150 group-active/left:-translate-x-1" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => scrollByStep(1)}
               aria-label={`Scroll ${title} right`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--md-outline-variant)]/55 bg-[var(--md-surface-container-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] transition-colors cursor-pointer"
+              className="group/right inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10] transition-colors cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <ChevronRight className="h-4 w-4 transition-transform duration-150 group-active/right:translate-x-1" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -67,7 +67,7 @@ export default function HorizontalShelf({
 
       <div
         ref={railRef}
-        className="no-scrollbar flex gap-3.5 sm:gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1"
+        className="no-scrollbar flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1"
       >
         {children}
       </div>

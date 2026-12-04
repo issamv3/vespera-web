@@ -25,6 +25,7 @@ import {
   extractWatchHentaiVideoUrls,
   parseWatchHentaiCards,
   parseWatchHentaiDetail,
+  parseWatchHentaiHomeSections,
   parseWatchHentaiMetaUrl,
   parseWatchHentaiNonce,
   parseWatchHentaiSearchJson,
@@ -170,7 +171,8 @@ async function resolveWatchHentaiNonce(forceRefresh = false): Promise<string | n
 
 async function getWatchHentaiMainPage(
   page: number = 1,
-  categoryIndex: number = 0
+  categoryIndex: number = 0,
+  doubleDensity: boolean = true
 ): Promise<CatalogResponse> {
   const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
   const safeCat =
@@ -179,21 +181,129 @@ async function getWatchHentaiMainPage(
       : 0;
 
   const request = WATCHHENTAI_MAIN_PAGE[safeCat];
-  const pageUrl = safePage <= 1 ? request.url : `${request.url}page/${safePage}/`;
-  const html = await getHtml(pageUrl, `${WATCHHENTAI_URL}/`);
-  const items = parseWatchHentaiCards(html);
-  const totalPages = parseWatchHentaiTotalPages(html, safePage);
+
+  // Shelf mode (doubleDensity === false): for category 1 (Series), keep ONLY /series/ items, putting /series/ vertical posters first
+  if (!doubleDensity) {
+    const pageUrl = safePage <= 1 ? request.url : `${request.url}page/${safePage}/`;
+    if (safeCat === 1 && safePage === 1) {
+      const [homeHtml, seriesHtml] = await Promise.all([
+        getHtml(`${WATCHHENTAI_URL}/`, `${WATCHHENTAI_URL}/`).catch(() => ''),
+        getHtml(pageUrl, `${WATCHHENTAI_URL}/`),
+      ]);
+      const homeSections = homeHtml ? parseWatchHentaiHomeSections(homeHtml) : { featuredSeries: [], allItems: [] };
+      const seriesItems = parseWatchHentaiCards(seriesHtml);
+      const items = dedupeCards([...seriesItems, ...homeSections.featuredSeries]).filter((item) =>
+        item.url.includes('/series/')
+      );
+      const totalPages = parseWatchHentaiTotalPages(seriesHtml, safePage);
+      return {
+        source: 'watchhentai',
+        name: request.name,
+        url: pageUrl,
+        page: safePage,
+        totalPages,
+        categoryIndex: safeCat,
+        items,
+        hasNext: safePage < totalPages && items.length > 0,
+        isHorizontalImages: false,
+      };
+    }
+
+    const html = await getHtml(pageUrl, `${WATCHHENTAI_URL}/`);
+    const parsed = parseWatchHentaiCards(html);
+    const items =
+      safeCat === 0
+        ? parsed.filter((item) => !item.url.includes('/series/'))
+        : safeCat === 1
+          ? parsed.filter((item) => item.url.includes('/series/'))
+          : parsed;
+    const totalPages = parseWatchHentaiTotalPages(html, safePage);
+    return {
+      source: 'watchhentai',
+      name: request.name,
+      url: pageUrl,
+      page: safePage,
+      totalPages,
+      categoryIndex: safeCat,
+      items,
+      hasNext: safePage < totalPages && items.length > 0,
+      isHorizontalImages: safeCat === 0,
+    };
+  }
+
+  // Home Videos View (Category 0, Page 1): keep strictly episode/video cards isolated from /series/
+  if (safeCat === 0 && safePage === 1) {
+    const [homeHtml, videosHtmlA, videosHtmlB] = await Promise.all([
+      getHtml(`${WATCHHENTAI_URL}/`, `${WATCHHENTAI_URL}/`).catch(() => ''),
+      getHtml(request.url, `${WATCHHENTAI_URL}/`),
+      getHtml(`${request.url}page/2/`, `${WATCHHENTAI_URL}/`).catch(() => ''),
+    ]);
+
+    const homeVideos = (homeHtml ? parseWatchHentaiCards(homeHtml) : []).filter(
+      (item) => !item.url.includes('/series/')
+    );
+    const videoItemsA = parseWatchHentaiCards(videosHtmlA).filter(
+      (item) => !item.url.includes('/series/')
+    );
+    const videoItemsB = (videosHtmlB ? parseWatchHentaiCards(videosHtmlB) : []).filter(
+      (item) => !item.url.includes('/series/')
+    );
+    const items = dedupeCards([...videoItemsA, ...videoItemsB, ...homeVideos]);
+    const rawTotal = Math.max(
+      parseWatchHentaiTotalPages(videosHtmlA, 1),
+      videosHtmlB ? parseWatchHentaiTotalPages(videosHtmlB, 2) : 1
+    );
+    const totalPages = Math.max(1, Math.ceil(rawTotal / 2));
+
+    return {
+      source: 'watchhentai',
+      name: request.name,
+      url: request.url,
+      page: safePage,
+      totalPages,
+      categoryIndex: safeCat,
+      items,
+      hasNext: safePage < totalPages && items.length > 0,
+      isHorizontalImages: true,
+    };
+  }
+
+  // Double-density pagination across WatchHentai categories (Series, Recent Episodes, Uncensored, 3D)
+  const upstreamPageA = (safePage - 1) * 2 + 1;
+  const upstreamPageB = upstreamPageA + 1;
+  const urlA = upstreamPageA <= 1 ? request.url : `${request.url}page/${upstreamPageA}/`;
+  const urlB = `${request.url}page/${upstreamPageB}/`;
+
+  const [htmlA, htmlB] = await Promise.all([
+    getHtml(urlA, `${WATCHHENTAI_URL}/`),
+    getHtml(urlB, `${WATCHHENTAI_URL}/`).catch(() => ''),
+  ]);
+
+  const itemsA = parseWatchHentaiCards(htmlA);
+  const itemsB = htmlB ? parseWatchHentaiCards(htmlB) : [];
+  const merged = dedupeCards([...itemsA, ...itemsB]);
+  const items =
+    safeCat === 0
+      ? merged.filter((item) => !item.url.includes('/series/'))
+      : safeCat === 1
+        ? merged.filter((item) => item.url.includes('/series/'))
+        : merged;
+  const rawTotal = Math.max(
+    parseWatchHentaiTotalPages(htmlA, upstreamPageA),
+    htmlB ? parseWatchHentaiTotalPages(htmlB, upstreamPageB) : upstreamPageA
+  );
+  const totalPages = Math.max(1, Math.ceil(rawTotal / 2));
 
   return {
     source: 'watchhentai',
     name: request.name,
-    url: pageUrl,
+    url: urlA,
     page: safePage,
     totalPages,
     categoryIndex: safeCat,
     items,
     hasNext: safePage < totalPages && items.length > 0,
-    isHorizontalImages: false,
+    isHorizontalImages: safeCat === 0,
   };
 }
 
@@ -292,7 +402,7 @@ export async function getMainPage(
   source: SourceId = 'brazzpw'
 ): Promise<CatalogResponse> {
   if (source === 'watchhentai') {
-    return getWatchHentaiMainPage(page, categoryIndex);
+    return getWatchHentaiMainPage(page, categoryIndex, doubleDensity);
   }
   return getBrazzMainPage(page, categoryIndex, doubleDensity);
 }

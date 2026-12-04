@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { motion } from 'motion/react';
 import { Bookmark, BookmarkCheck, Film } from 'lucide-react';
 import type { VideoCardItem } from '@/lib/types';
 import { buildWatchHref } from '@/lib/prefs';
+import { isSeriesCardItem } from '@/lib/utils';
 
 interface VideoCardProps {
   item: VideoCardItem;
@@ -40,6 +42,7 @@ export default function VideoCard({
   const fetchedFallbackRef = useRef(false);
 
   const isWatchHentai = item.source === 'watchhentai';
+  const isSeries = isSeriesCardItem(item);
 
   const proxiedPoster = item.posterUrl
     ? `/api/proxy/image?url=${encodeURIComponent(item.posterUrl)}`
@@ -132,10 +135,12 @@ export default function VideoCard({
   const startHoldTimer = (clientX: number, clientY: number) => {
     clearHoldTimer();
     holdTriggeredRef.current = false;
+    cardRef.current?.removeAttribute('data-hold-triggered');
     pointerStartRef.current = { x: clientX, y: clientY };
 
     holdTimerRef.current = setTimeout(() => {
       holdTriggeredRef.current = true;
+      cardRef.current?.setAttribute('data-hold-triggered', 'true');
       setPreviewReady(false);
       setPreviewActive(true);
       if (isWatchHentai && previewThumbs.length === 0) {
@@ -172,7 +177,7 @@ export default function VideoCard({
       ref={cardRef}
       data-previewing={previewActive ? 'true' : 'false'}
       data-preview-ready={previewReady ? 'true' : 'false'}
-      className="group flex flex-col rounded-xl bg-[var(--md-surface-container-low)] p-2.5 border border-[var(--md-outline-variant)]/55 transition-colors duration-150 hover:bg-[var(--md-surface-container)] hover:border-[var(--md-primary)]/60"
+      className="group flex flex-col"
     >
       <Link
         href={watchHref}
@@ -201,46 +206,28 @@ export default function VideoCard({
           if (holdTriggeredRef.current) {
             e.preventDefault();
             holdTriggeredRef.current = false;
+            cardRef.current?.removeAttribute('data-hold-triggered');
           }
         }}
-        className="flex flex-col text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] rounded-lg select-none"
+        className="flex flex-col text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] rounded-xl select-none"
       >
-        <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-[var(--md-surface-container-high)]">
+        <div
+          className={`relative ${
+            isSeries ? 'aspect-[7/10]' : 'aspect-video'
+          } w-full overflow-hidden rounded-xl bg-[var(--md-surface-container)] transition-[filter,box-shadow] duration-150 group-active:brightness-110 group-active:ring-1 group-active:ring-[var(--md-primary)]/50`}
+        >
           {proxiedPoster && !imgFailed ? (
-            isWatchHentai ? (
-              <>
-                <img
-                  src={proxiedPoster}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  draggable={false}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
-                />
-                <img
-                  src={proxiedPoster}
-                  alt={item.title}
-                  loading="lazy"
-                  draggable={false}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgFailed(true)}
-                  className="relative z-[1] mx-auto h-full w-auto max-w-full object-contain transition-transform duration-200 group-hover:scale-[1.03]"
-                />
-              </>
-            ) : (
-              <img
-                src={proxiedPoster}
-                alt={item.title}
-                loading="lazy"
-                draggable={false}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-              />
-            )
+            <img
+              src={proxiedPoster}
+              alt={item.title}
+              loading="lazy"
+              draggable={false}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] group-active:scale-[1.02]"
+            />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[var(--md-surface-container-high)] to-[var(--md-surface-container-highest)] text-[var(--md-on-surface-variant)]">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[var(--md-surface-container)] to-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)]">
               <Film className="h-6 w-6 opacity-70" aria-hidden="true" />
               <span className="px-4 text-center text-xs font-medium line-clamp-1 opacity-75">
                 {item.title}
@@ -250,12 +237,12 @@ export default function VideoCard({
 
           {/* Bottom-right clean duration/year timestamp */}
           {item.durationLabel && !previewActive && (
-            <span className="pointer-events-none absolute right-2 bottom-2 z-[5] rounded bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-white">
+            <span className="pointer-events-none absolute right-2 bottom-2 z-[5] rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-white backdrop-blur-xs">
               {item.durationLabel}
             </span>
           )}
 
-          {/* Sticky Press-and-Hold Preview Layer (stays running after release until scrolled offscreen) */}
+          {/* Sticky Press-and-Hold Preview Layer */}
           {previewActive && !previewFailed && (
             <div className="pointer-events-none absolute inset-0 z-10">
               {proxiedPreview ? (
@@ -310,7 +297,7 @@ export default function VideoCard({
             </div>
           )}
 
-          {/* Yellow Watch History Progress Bar (shown everywhere when video has recorded progress) */}
+          {/* Watch History Progress Bar */}
           {clampedProgress > 0 && (
             <div
               data-testid="card-watch-progress"
@@ -325,16 +312,27 @@ export default function VideoCard({
           )}
         </div>
 
-        <h2 className="mt-2.5 font-display text-sm font-semibold leading-snug text-[var(--md-on-surface)] line-clamp-2 min-h-[2.45rem]">
+        <h2
+          className={`font-display font-semibold leading-snug text-[var(--md-on-surface)] line-clamp-2 group-hover:text-[var(--md-primary-text)] group-active:text-[#febc10] transition-colors ${
+            isSeries ? 'mt-1.5 text-xs sm:text-[13px]' : 'mt-2 text-sm'
+          }`}
+        >
           {item.title}
         </h2>
       </Link>
 
-      {/* Uniform footer row with unboxed metadata & compact bookmark button */}
-      <div className="mt-1.5 flex h-9 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--md-on-surface-variant)] truncate tabular-nums">
+      {/* Compact metadata row directly beneath title */}
+      <div className="mt-0.5 flex items-center justify-between gap-1.5">
+        <div
+          className={`flex min-w-0 items-center gap-1 text-[var(--md-on-surface-variant)] truncate tabular-nums ${
+            isSeries ? 'text-[11px]' : 'gap-1.5 text-xs'
+          }`}
+        >
           {metaParts.map((part, idx) => (
-            <span key={`${part}-${idx}`} className="inline-flex items-center gap-1.5 shrink-0">
+            <span
+              key={`${part}-${idx}`}
+              className={`inline-flex items-center shrink-0 ${isSeries ? 'gap-1' : 'gap-1.5'}`}
+            >
               {idx > 0 && <span aria-hidden="true">·</span>}
               <span>{part}</span>
             </span>
@@ -346,16 +344,28 @@ export default function VideoCard({
           onClick={() => onToggleSave(item)}
           aria-pressed={isSaved}
           aria-label={isSaved ? `Remove "${item.title}" from watchlist` : `Save "${item.title}" to watchlist`}
-          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] ${
+          className={`group/bm inline-flex shrink-0 items-center justify-center rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-primary)] ${
+            isSeries ? 'h-7 w-7' : 'h-8 w-8'
+          } ${
             isSaved
-              ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
-              : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-highest)] hover:text-[var(--md-on-surface)]'
+              ? 'text-[var(--md-primary-text)] bg-[var(--md-primary)]/12'
+              : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-on-surface)] active:text-[#febc10]'
           }`}
         >
           {isSaved ? (
-            <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+            <motion.span
+              key="saved"
+              initial={{ y: -4, scale: 0.7 }}
+              animate={{ y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 18 }}
+            >
+              <BookmarkCheck className={isSeries ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
+            </motion.span>
           ) : (
-            <Bookmark className="h-4 w-4" aria-hidden="true" />
+            <Bookmark
+              className={`${isSeries ? 'h-3.5 w-3.5' : 'h-4 w-4'} transition-transform duration-150 group-active/bm:translate-y-0.5`}
+              aria-hidden="true"
+            />
           )}
         </button>
       </div>

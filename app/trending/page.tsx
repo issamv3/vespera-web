@@ -5,8 +5,26 @@ import TrendingClient from '@/components/TrendingClient';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Trending & Charts — Vespera',
-  description: 'Explore Being Watched, Top Rated, and Most Viewed video charts on Vespera.',
+  title: 'Trending & Top Rated Adult Videos — Vespera',
+  description:
+    'Explore Being Watched, Top Rated, and Most Viewed HD adult videos and hentai charts updated live on Vespera.',
+  keywords: ['trending adult videos', 'top rated videos', 'most viewed hentai', 'vespera charts'],
+  alternates: {
+    canonical: '/trending',
+  },
+  openGraph: {
+    title: 'Trending & Top Rated Adult Videos — Vespera',
+    description:
+      'Explore Being Watched, Top Rated, and Most Viewed HD adult videos and hentai charts updated live on Vespera.',
+    url: '/trending',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Trending & Top Rated Adult Videos — Vespera',
+    description:
+      'Explore Being Watched, Top Rated, and Most Viewed HD adult videos and hentai charts updated live on Vespera.',
+  },
 };
 
 export default async function TrendingPage() {

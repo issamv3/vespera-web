@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Flame, History } from 'lucide-react';
+import { Clapperboard, Flame, History } from 'lucide-react';
 import type {
   CatalogResponse,
   SearchResponse,
@@ -12,7 +12,9 @@ import type {
   VideoCardItem,
 } from '@/lib/types';
 import { useUserPreferences } from '@/lib/prefs';
+import { finishTopProgress, startTopProgress } from '@/lib/progress';
 import { normalizeVideoKey } from '@/lib/url-safety';
+import { isSeriesCardItem } from '@/lib/utils';
 import TopAppBar from './TopAppBar';
 import HeroSearchDock from './HeroSearchDock';
 import TopicExplorerBar from './TopicExplorerBar';
@@ -33,6 +35,7 @@ interface MediaBrowserAppProps {
   initialViewMode?: 'browse' | 'search' | 'topic' | 'watchlist' | 'history';
   initialFocusSearch?: boolean;
   initialError: string | null;
+  seoFooterSlot?: React.ReactNode;
 }
 
 export default function MediaBrowserApp({
@@ -45,17 +48,16 @@ export default function MediaBrowserApp({
   initialViewMode = 'browse',
   initialFocusSearch = false,
   initialError,
+  seoFooterSlot,
 }: MediaBrowserAppProps) {
   const {
     watchlist,
     watchlistUrls,
     history,
     historyByUrl,
-    theme,
     getProgressForUrl,
     toggleSave,
     clearHistory,
-    toggleTheme,
     setPreferredSource,
   } = useUserPreferences();
 
@@ -66,6 +68,7 @@ export default function MediaBrowserApp({
       initialSource
   );
   const [topics, setTopics] = useState<TopicItem[]>(initialTopics);
+  const [trendingItems, setTrendingItems] = useState<VideoCardItem[]>(initialTrending);
   const [viewMode, setViewMode] = useState<'browse' | 'search' | 'topic' | 'watchlist' | 'history'>(
     initialSearch
       ? 'search'
@@ -81,6 +84,10 @@ export default function MediaBrowserApp({
     initialSearch?.totalPages ?? initialTopicCatalog?.totalPages ?? initialCatalog?.totalPages ?? 1
   );
   const [searchQuery, setSearchQuery] = useState<string>(initialSearch?.query ?? '');
+  const [searchOpen, setSearchOpen] = useState<boolean>(
+    Boolean(initialFocusSearch || initialSearch?.query)
+  );
+  const [topicsOpen, setTopicsOpen] = useState<boolean>(Boolean(initialTopicCatalog));
   const [activeTopic, setActiveTopic] = useState<TopicItem | null>(
     initialTopicCatalog
       ? {
@@ -112,6 +119,7 @@ export default function MediaBrowserApp({
     async (catIdx: number, targetPage: number, targetSource: SourceId = source) => {
       setLoading(true);
       setError(null);
+      startTopProgress();
       try {
         const res = await fetch(
           `/api/catalog?category=${catIdx}&page=${targetPage}&source=${encodeURIComponent(
@@ -134,6 +142,7 @@ export default function MediaBrowserApp({
         setError(err instanceof Error ? err.message : 'Unable to reach catalog service');
       } finally {
         setLoading(false);
+        finishTopProgress();
       }
     },
     [source]
@@ -148,15 +157,24 @@ export default function MediaBrowserApp({
       setActiveTopic(null);
       loadCatalog(0, 1, nextSource);
       try {
-        const tRes = await fetch(`/api/topic?source=${encodeURIComponent(nextSource)}`);
+        const [tRes, shelfRes] = await Promise.all([
+          fetch(`/api/topic?source=${encodeURIComponent(nextSource)}`),
+          fetch(`/api/catalog?category=1&page=1&source=${encodeURIComponent(nextSource)}&shelf=1`),
+        ]);
         if (tRes.ok) {
           const payload = (await tRes.json()) as { topics?: TopicItem[] };
           if (Array.isArray(payload.topics)) {
             setTopics(payload.topics);
           }
         }
+        if (shelfRes.ok) {
+          const shelfData = (await shelfRes.json()) as CatalogResponse;
+          if (Array.isArray(shelfData.items)) {
+            setTrendingItems(shelfData.items.slice(0, 16));
+          }
+        }
       } catch {
-        // Keep existing topics if refresh fails
+        // Keep existing topics/shelf if refresh fails
       }
     },
     [source, viewMode, setPreferredSource, loadCatalog]
@@ -168,6 +186,7 @@ export default function MediaBrowserApp({
       if (!clean) return;
       setLoading(true);
       setError(null);
+      startTopProgress();
       try {
         const res = await fetch(
           `/api/search?q=${encodeURIComponent(clean)}&page=${targetPage}&source=${encodeURIComponent(
@@ -190,6 +209,7 @@ export default function MediaBrowserApp({
         setError(err instanceof Error ? err.message : 'Unable to execute search');
       } finally {
         setLoading(false);
+        finishTopProgress();
       }
     },
     [source]
@@ -198,6 +218,7 @@ export default function MediaBrowserApp({
   const loadTopic = useCallback(async (topic: TopicItem, targetPage: number = 1) => {
     setLoading(true);
     setError(null);
+    startTopProgress();
     try {
       const res = await fetch(
         `/api/topic?url=${encodeURIComponent(topic.url)}&name=${encodeURIComponent(
@@ -220,6 +241,7 @@ export default function MediaBrowserApp({
       setError(err instanceof Error ? err.message : 'Unable to load topic videos');
     } finally {
       setLoading(false);
+      finishTopProgress();
     }
   }, []);
 
@@ -241,35 +263,63 @@ export default function MediaBrowserApp({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleFocusSearch = () => {
-    searchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    searchInputRef.current?.focus();
+  const handleToggleSearch = () => {
+    setSearchOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return next;
+    });
   };
 
   const historyItems = useMemo(() => history.map((entry) => entry.item), [history]);
+  const historyVideos = useMemo(
+    () => history.filter((entry) => !isSeriesCardItem(entry.item)),
+    [history]
+  );
+  const historySeries = useMemo(
+    () => history.filter((entry) => isSeriesCardItem(entry.item)),
+    [history]
+  );
+
   const displayedItems =
     viewMode === 'watchlist' ? watchlist : viewMode === 'history' ? historyItems : items;
 
+  const seriesShelfItems = useMemo(
+    () => trendingItems.filter(isSeriesCardItem),
+    [trendingItems]
+  );
+  const videoTrendingShelfItems = useMemo(
+    () => trendingItems.filter((it) => !isSeriesCardItem(it)),
+    [trendingItems]
+  );
+  const activeShelfItems =
+    source === 'watchhentai' ? seriesShelfItems : videoTrendingShelfItems;
+
   const featuredItem =
-    (source === 'brazzpw' ? initialTrending[0] : null) || items[0] || initialCatalog?.items[0] || null;
+    source === 'watchhentai'
+      ? items.find((it) => !isSeriesCardItem(it)) || items[0] || trendingItems[0] || null
+      : trendingItems[0] || items[0] || initialCatalog?.items[0] || null;
 
   const showTrendingSection =
-    source === 'brazzpw' &&
     viewMode === 'browse' &&
     categoryIndex === 0 &&
     page === 1 &&
-    initialTrending.length > 0;
+    activeShelfItems.length > 0;
 
   const showContinueWatching =
-    viewMode === 'browse' && page === 1 && history.length > 0;
+    viewMode === 'browse' && page === 1 && (historyVideos.length > 0 || historySeries.length > 0);
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--md-surface)] text-[var(--md-on-surface)]">
       <TopAppBar
         watchlistCount={watchlist.length}
-        onFocusSearch={handleFocusSearch}
+        searchOpen={searchOpen}
+        onFocusSearch={handleToggleSearch}
         onGoHome={() => {
           setSearchQuery('');
+          setSearchOpen(false);
           setActiveTopic(null);
           loadCatalog(0, 1, source);
         }}
@@ -278,15 +328,21 @@ export default function MediaBrowserApp({
       <main className="flex-1">
         <HeroSearchDock
           searchInputRef={searchInputRef}
+          searchOpen={searchOpen}
+          onCloseSearch={() => setSearchOpen(false)}
           activeSource={source}
           activeQuery={searchQuery}
           featuredItem={featuredItem}
           featuredProgress={featuredItem ? getProgressForUrl(featuredItem.url) : 0}
           featuredSaved={featuredItem ? watchlistUrls.has(normalizeVideoKey(featuredItem.url)) : false}
+          topicsCount={topics.length}
+          topicsOpen={topicsOpen}
+          onToggleTopics={() => setTopicsOpen((prev) => !prev)}
           onSelectSource={handleSelectSource}
           onSubmitSearch={(q) => runSearch(q, 1, source)}
           onClearSearch={() => {
             setSearchQuery('');
+            setSearchOpen(false);
             loadCatalog(categoryIndex, 1, source);
           }}
           onToggleSaveFeatured={toggleSave}
@@ -295,38 +351,84 @@ export default function MediaBrowserApp({
         <TopicExplorerBar
           topics={topics}
           activeTopicUrl={viewMode === 'topic' ? activeTopic?.url || null : null}
+          isOpen={topicsOpen}
           onSelectTopic={(topic) => loadTopic(topic, 1)}
         />
 
-        {showContinueWatching && (
+        {showContinueWatching && historyVideos.length > 0 && (
           <HorizontalShelf
-            ariaLabel="Continue watching"
+            ariaLabel="Continue watching videos"
             icon={<History className="h-4 w-4 text-[var(--md-primary-text)] shrink-0" aria-hidden="true" />}
             title="Continue Watching"
             actions={
               <div className="flex items-center gap-3">
                 <Link
                   href="/watchlist?tab=history"
-                  className="text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap"
+                  className="link-press-gold text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap"
                 >
                   View all ({history.length})
                 </Link>
                 <button
                   type="button"
                   onClick={clearHistory}
-                  className="text-xs font-medium text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer whitespace-nowrap"
+                  className="link-press-gold text-xs font-medium text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer whitespace-nowrap"
                 >
                   Clear
                 </button>
               </div>
             }
           >
-            {history.slice(0, 12).map((entry) => {
+            {historyVideos.slice(0, 12).map((entry) => {
               const key = normalizeVideoKey(entry.item.url);
               return (
                 <div
                   key={`history-${key}`}
-                  className="w-[76vw] max-w-[300px] sm:w-[280px] lg:w-[296px] shrink-0 snap-start"
+                  className="w-[74vw] max-w-[300px] sm:w-[280px] lg:w-[296px] shrink-0 snap-start"
+                >
+                  <VideoCard
+                    item={entry.item}
+                    isSaved={watchlistUrls.has(key)}
+                    watchProgress={entry.progress}
+                    resumeEpisodeUrl={entry.episodeUrl || null}
+                    onToggleSave={toggleSave}
+                  />
+                </div>
+              );
+            })}
+          </HorizontalShelf>
+        )}
+
+        {showContinueWatching && historySeries.length > 0 && (
+          <HorizontalShelf
+            ariaLabel="Continue watching series"
+            icon={<Clapperboard className="h-4 w-4 text-[var(--md-primary-text)] shrink-0" aria-hidden="true" />}
+            title="Continue Watching · Series"
+            actions={
+              historyVideos.length === 0 ? (
+                <div className="flex items-center gap-3">
+                  <Link
+                    href="/watchlist?tab=history"
+                    className="link-press-gold text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap"
+                  >
+                    View all ({history.length})
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={clearHistory}
+                    className="link-press-gold text-xs font-medium text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer whitespace-nowrap"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : undefined
+            }
+          >
+            {historySeries.slice(0, 12).map((entry) => {
+              const key = normalizeVideoKey(entry.item.url);
+              return (
+                <div
+                  key={`history-series-${key}`}
+                  className="w-[33vw] max-w-[132px] sm:w-[132px] md:w-[138px] lg:w-[144px] shrink-0 snap-start"
                 >
                   <VideoCard
                     item={entry.item}
@@ -343,25 +445,46 @@ export default function MediaBrowserApp({
 
         {showTrendingSection && (
           <HorizontalShelf
-            ariaLabel="Being watched right now"
-            icon={<Flame className="h-4 w-4 text-[var(--md-primary-text)] shrink-0" aria-hidden="true" />}
-            title="Being Watched Right Now"
+            ariaLabel={source === 'watchhentai' ? 'Hentai Series' : 'Being watched right now'}
+            icon={
+              source === 'watchhentai' ? (
+                <Clapperboard className="h-4 w-4 text-[var(--md-primary-text)] shrink-0" aria-hidden="true" />
+              ) : (
+                <Flame className="h-4 w-4 text-[var(--md-primary-text)] shrink-0" aria-hidden="true" />
+              )
+            }
+            title={source === 'watchhentai' ? 'Hentai Series' : 'Being Watched Right Now'}
             actions={
-              <Link
-                href="/trending"
-                className="text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap"
-              >
-                Explore charts
-              </Link>
+              source === 'watchhentai' ? (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategory(1)}
+                  className="link-press-gold text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  All series
+                </button>
+              ) : (
+                <Link
+                  href="/trending"
+                  className="link-press-gold text-xs font-semibold text-[var(--md-primary-text)] hover:underline whitespace-nowrap"
+                >
+                  Explore charts
+                </Link>
+              )
             }
           >
-            {initialTrending.slice(0, 14).map((item) => {
+            {activeShelfItems.slice(0, 16).map((item) => {
               const key = normalizeVideoKey(item.url);
               const hist = historyByUrl.get(key);
+              const isSeries = isSeriesCardItem(item);
               return (
                 <div
                   key={`trending-${item.url}`}
-                  className="w-[76vw] max-w-[300px] sm:w-[280px] lg:w-[296px] shrink-0 snap-start"
+                  className={
+                    isSeries
+                      ? 'w-[33vw] max-w-[132px] sm:w-[132px] md:w-[138px] lg:w-[144px] shrink-0 snap-start'
+                      : 'w-[74vw] max-w-[300px] sm:w-[280px] lg:w-[296px] shrink-0 snap-start'
+                  }
                 >
                   <VideoCard
                     item={item}
@@ -382,38 +505,12 @@ export default function MediaBrowserApp({
           viewMode={viewMode}
           searchQuery={searchQuery}
           activeTopicName={activeTopic?.name || ''}
-          page={page}
-          totalPages={totalPages}
-          hasNext={hasNext}
           itemCount={displayedItems.length}
-          watchlistCount={watchlist.length}
-          historyCount={history.length}
-          theme={theme}
-          loading={loading}
           onSelectCategory={handleSelectCategory}
-          onOpenWatchlist={() => {
-            setError(null);
-            setViewMode('watchlist');
-          }}
-          onOpenHistory={() => {
-            setError(null);
-            setViewMode('history');
-          }}
           onClearFilter={() => {
             setSearchQuery('');
             setActiveTopic(null);
             loadCatalog(categoryIndex, 1, source);
-          }}
-          onPageChange={handlePageChange}
-          onToggleTheme={toggleTheme}
-          onRefresh={() => {
-            if (viewMode === 'search' && searchQuery) {
-              runSearch(searchQuery, page, source);
-            } else if (viewMode === 'topic' && activeTopic) {
-              loadTopic(activeTopic, page);
-            } else if (viewMode === 'browse') {
-              loadCatalog(categoryIndex, page, source);
-            }
           }}
         />
 
@@ -425,6 +522,11 @@ export default function MediaBrowserApp({
           searchQuery={searchQuery}
           watchlistUrls={watchlistUrls}
           historyByUrl={historyByUrl}
+          defaultPortrait={
+            source === 'watchhentai' &&
+            ((viewMode === 'browse' && (categoryIndex === 1 || categoryIndex === 2 || categoryIndex === 3)) ||
+              viewMode === 'topic')
+          }
           onToggleSave={toggleSave}
           onRetry={() => {
             if (viewMode === 'search' && searchQuery) {
@@ -437,6 +539,7 @@ export default function MediaBrowserApp({
           }}
           onBrowseCatalog={() => {
             setSearchQuery('');
+            setSearchOpen(false);
             setActiveTopic(null);
             loadCatalog(0, 1, source);
           }}
@@ -454,6 +557,8 @@ export default function MediaBrowserApp({
               onPageChange={handlePageChange}
             />
           )}
+
+        {seoFooterSlot}
       </main>
 
       <SiteFooter />

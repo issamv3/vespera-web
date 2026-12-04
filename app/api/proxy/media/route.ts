@@ -13,6 +13,8 @@ const ALLOWED_MEDIA_PREFIXES = [
 export async function GET(req: NextRequest) {
   const rawUrl = req.nextUrl.searchParams.get('url');
   const rawReferer = req.nextUrl.searchParams.get('referer');
+  const isDownload = req.nextUrl.searchParams.get('download') === '1';
+  const rawFilename = req.nextUrl.searchParams.get('filename') || '';
 
   if (!rawUrl || !isSafeExternalUrl(rawUrl)) {
     return NextResponse.json({ error: 'Invalid media URL' }, { status: 400 });
@@ -58,6 +60,18 @@ export async function GET(req: NextRequest) {
       'Cache-Control': 'public, max-age=3600',
       'Accept-Ranges': 'bytes',
     });
+
+    if (isDownload) {
+      const sanitizedBase =
+        rawFilename
+          .replace(/\.mp4$/i, '')
+          .replace(/[^a-zA-Z0-9._\-\s]/g, '')
+          .trim()
+          .replace(/\s+/g, '-')
+          .slice(0, 96) || 'vespera-video';
+      responseHeaders.set('Content-Disposition', `attachment; filename="${sanitizedBase}.mp4"`);
+      responseHeaders.set('X-Content-Type-Options', 'nosniff');
+    }
 
     const contentLength = upstream.headers.get('content-length');
     const contentRange = upstream.headers.get('content-range');
